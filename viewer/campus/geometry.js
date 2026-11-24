@@ -84,18 +84,39 @@ export function setDepthRank(material,rank){
  material.polygonOffset=rank!==0;material.polygonOffsetFactor=rank>0?rank:0;material.polygonOffsetUnits=rank*DEPTH_OFFSET_UNITS;
  return material;
 }
+// Coplanar ground decals, junction asphalt overlaps and vehicle contact shadows
+// use negative factor + negative units in standard depth. Three negates factor
+// for a reversed depth buffer, while applyDepthConvention flips units here.
+export function setSurfaceOffset(material,factor,units){
+ material.userData.surfaceOffset={factor,units};
+ material.polygonOffset=factor!==0||units!==0;
+ material.polygonOffsetFactor=factor;
+ material.polygonOffsetUnits=units;
+ return material;
+}
 setDepthRank(materials.glazing,DEPTH_RANK.glass);setDepthRank(materials.blueGlass,DEPTH_RANK.tintedGlass);
 for(const name of ['steel','copper','dark','solar','gold','leaf','trunk'])setDepthRank(materials[name],DEPTH_RANK[name]);
 for(const name of ['warm','warmWin','cyan','violet','magenta','kinetic'])setDepthRank(materials[name],DEPTH_RANK.emissive);
 // three negates polygonOffsetFactor for a reversed depth buffer but not the
 // units term, so flip units for every tagged material once the renderer is known.
 export function applyDepthConvention(root,reversed){
- const seen=new Set();
+ const seen=new Set(),ratio=REVERSED_DEPTH_OFFSET_UNITS/DEPTH_OFFSET_UNITS;
  root?.traverse?.(object=>{
   for(const material of Array.isArray(object.material)?object.material:[object.material]){
-   const rank=material?.userData?.depthRank;if(!rank||seen.has(material))continue;seen.add(material);
-   material.polygonOffset=true;material.polygonOffsetFactor=rank>0?rank:0;
-   material.polygonOffsetUnits=reversed?-rank*REVERSED_DEPTH_OFFSET_UNITS:rank*DEPTH_OFFSET_UNITS;
+   if(!material||seen.has(material))continue;
+   const rank=material.userData?.depthRank;
+   if(rank){
+    seen.add(material);
+    material.polygonOffset=true;material.polygonOffsetFactor=rank>0?rank:0;
+    material.polygonOffsetUnits=reversed?-rank*REVERSED_DEPTH_OFFSET_UNITS:rank*DEPTH_OFFSET_UNITS;
+    continue;
+   }
+   const surf=material.userData?.surfaceOffset;
+   if(surf&&(surf.factor||surf.units)){
+    seen.add(material);
+    material.polygonOffset=true;material.polygonOffsetFactor=surf.factor;
+    material.polygonOffsetUnits=reversed?-surf.units*ratio:surf.units;
+   }
   }
  });
  return seen.size;
@@ -162,14 +183,15 @@ export function sign(text,w=14,h=3,color='#f3dba5',{architectural=false}={}){
 }
 
 export function setDuskMaterials(dusk){
+ const k=typeof dusk==='number'?Math.max(0,Math.min(1,dusk)):(dusk?1:0);
  // Light sources glow; masonry, foliage and curtain walls never emit light.
- materials.warm.emissiveIntensity=dusk?1.5:.12;
- materials.warmWin.emissiveIntensity=dusk?2:.12;
- materials.cyan.emissiveIntensity=dusk?1.3:.25;
- materials.violet.emissiveIntensity=dusk?1.4:.3;
- materials.gold.emissiveIntensity=dusk?.12:0;
- materials.kinetic.emissiveIntensity=dusk?1.3:.28;
- materials.magenta.emissiveIntensity=dusk?1:.18;
+ materials.warm.emissiveIntensity=.12+1.38*k;
+ materials.warmWin.emissiveIntensity=.12+1.88*k;
+ materials.cyan.emissiveIntensity=.25+1.05*k;
+ materials.violet.emissiveIntensity=.3+1.1*k;
+ materials.gold.emissiveIntensity=.12*k;
+ materials.kinetic.emissiveIntensity=.28+1.02*k;
+ materials.magenta.emissiveIntensity=.18+.82*k;
  for(const name of ['blueGlass','pink','leaf','grass','copper'])materials[name].emissiveIntensity=0;
 }
 

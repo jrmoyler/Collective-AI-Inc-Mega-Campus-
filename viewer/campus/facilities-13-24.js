@@ -24,7 +24,7 @@ const sprintTrack=new T.MeshStandardMaterial({name:'reference-blue-sprint-track'
 const turf=new T.MeshStandardMaterial({name:'reference-performance-turf',color:0x3f8b37,roughness:.95});
 const serviceDeck=new T.MeshStandardMaterial({name:'reference-teal-battery-deck',color:0x1f6d6e,roughness:.58,metalness:.12});
 architecturalGlass(referenceGlazing);occupancyVariance(litInterior);
-function syncInteriorLight(){litInterior.emissiveIntensity=materials.warm.emissiveIntensity>.6?.62:.12;}
+function syncInteriorLight(){const k=Math.max(0,Math.min(1,(materials.warm.emissiveIntensity-.12)/1.38));litInterior.emissiveIntensity=.12+.50*k;}
 
 function outline(w,d,r){
  const pts=[];r=Math.min(r,w*.4,d*.4);

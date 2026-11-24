@@ -3,10 +3,48 @@ export function paintSurface(c,name){
  const screen=name==='display',size=screen?1024:512;
  let seed=7291;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
  if(screen){
-  c.fillStyle='#0b1b2a';c.fillRect(0,0,size,size);c.fillStyle='#123043';c.fillRect(0,0,1024,100);c.fillStyle='#b4d6dd';c.font='32px sans-serif';c.fillText('COLLECTIVE / OPERATIONS',44,65);
-  for(let i=0;i<3;i++){c.fillStyle='#18374a';c.fillRect(40+i*328,135,304,132);c.fillStyle='#58b9c4';c.font='48px sans-serif';c.fillText(['35','74','220'][i],64+i*328,211);c.font='18px sans-serif';c.fillText(['FACILITIES','FLOOR PROGRAMS','ACRES'][i],64+i*328,243);}
-  c.strokeStyle='#64bfc6';c.lineWidth=3;c.beginPath();for(let i=0;i<50;i++){const x=45+i*19,y=415+Math.sin(i*.4)*38+Math.cos(i*.13)*35;if(i)c.lineTo(x,y);else c.moveTo(x,y);}c.stroke();
-  for(let i=0;i<8;i++){c.fillStyle=i%2?'#132939':'#102431';c.fillRect(40,540+i*51,944,46);c.fillStyle='#779cab';c.fillRect(63,554+i*51,130+(i%3)*42,9);c.fillStyle='#35566a';c.fillRect(355,554+i*51,220,9);c.fillStyle='#72beb6';c.fillRect(849,554+i*51,90,9);}
+  c.fillStyle='#08131d';c.fillRect(0,0,size,size);
+  c.fillStyle='#0d2030';c.fillRect(0,0,size,88);
+  c.fillStyle='#d4a843';c.fillRect(0,86,size,2);
+  c.fillStyle='#dce9ed';c.font='600 26px monospace';c.fillText('COLLECTIVE AI · SITE & MICROGRID TELEMETRY',38,54);
+  c.fillStyle='#72c8ba';c.font='20px monospace';c.fillText('NOMINAL · 220 AC · 35 CF · 74 LVL',610,54);
+  // Left panel: schematic campus oval, 10 spire nodes and mesh topology links.
+  c.strokeStyle='#244356';c.lineWidth=2;c.strokeRect(38,120,560,440);
+  c.strokeStyle='#35677a';c.beginPath();c.ellipse(318,340,236,184,0,0,Math.PI*2);c.stroke();
+  const spirePts=[[130,210],[255,182],[432,178],[242,265],[236,332],[332,320],[442,350],[124,402],[502,396],[312,442]];
+  c.strokeStyle='rgba(110,224,210,0.45)';c.lineWidth=1.6;
+  for(let i=0;i<spirePts.length;i++)for(let j=i+1;j<spirePts.length;j++){
+   if(Math.hypot(spirePts[i][0]-spirePts[j][0],spirePts[i][1]-spirePts[j][1])<185){
+    c.beginPath();c.moveTo(...spirePts[i]);c.lineTo(...spirePts[j]);c.stroke();
+   }
+  }
+  for(const [sx,sy] of spirePts){
+   c.fillStyle='#d4a843';c.beginPath();c.arc(sx,sy,5,0,Math.PI*2);c.fill();
+   c.strokeStyle='#6ee0d2';c.beginPath();c.arc(sx,sy,11,0,Math.PI*2);c.stroke();
+  }
+  // Right panel: three-phase microgrid phasor & bus stability metrics.
+  c.strokeStyle='#244356';c.strokeRect(624,120,362,440);
+  c.strokeStyle='#2c5266';c.beginPath();c.arc(805,278,108,0,Math.PI*2);c.stroke();
+  c.beginPath();c.arc(805,278,68,0,Math.PI*2);c.stroke();
+  for(let k=0;k<3;k++){
+   const ang=k*Math.PI*2/3-.52;
+   c.strokeStyle=['#6ee0d2','#d4a843','#90b8d8'][k];c.lineWidth=3;
+   c.beginPath();c.moveTo(805,278);c.lineTo(805+Math.cos(ang)*98,278+Math.sin(ang)*98);c.stroke();
+  }
+  c.fillStyle='#9ebbc6';c.font='20px monospace';
+  const rows=[['SOLAR / WIND','42.8 MW'],['THERMAL LOOP','98.4 %'],['WATER REUSE','100 %'],['MESH LATENCY','0.42 ms']];
+  rows.forEach(([k,v],i)=>{
+   c.fillStyle='#89a7b3';c.fillText(k,648,432+i*30);
+   c.fillStyle='#dff2ee';c.fillText(v,862,432+i*30);
+  });
+  // Lower harmonic waveform strip.
+  c.strokeStyle='#244356';c.lineWidth=2;c.strokeRect(38,588,948,392);
+  for(let g=1;g<6;g++){c.strokeStyle='#142a38';c.lineWidth=1;c.beginPath();c.moveTo(38,588+g*65);c.lineTo(986,588+g*65);c.stroke();}
+  for(const [col,freq,amp,ph] of [['#6ee0d2',.11,64,0],['#d4a843',.07,42,1.4],['#7aa6c8',.16,28,2.6]]){
+   c.strokeStyle=col;c.lineWidth=2.5;c.beginPath();
+   for(let i=0;i<=120;i++){const x=48+i*7.7,y=784+Math.sin(i*freq+ph)*amp+Math.cos(i*freq*.43)*18;i?c.lineTo(x,y):c.moveTo(x,y);}
+   c.stroke();
+  }
  }else{
   c.fillStyle='#bbbbbb';c.fillRect(0,0,size,size);
   if(name==='oak'){for(let i=0;i<1700;i++){const v=145+rand()*85;c.strokeStyle=`rgba(${v},${v},${v},.35)`;c.lineWidth=.2+rand()*1.3;c.beginPath();const y=rand()*size;for(let x=0;x<=size;x+=8)c.lineTo(x,y+Math.sin(x*.022+y*.4)*1.6);c.stroke();}}
@@ -99,19 +137,36 @@ export function paintFinish(ctx,name,base,size=name==='display'?1024:384){
  }
  const r=rng(name.split('').reduce((a,c)=>a+c.charCodeAt(0),17));
  if(name==='stageScreen'){
-
-  // Neutral LED-volume calibration pattern, never the office analytics dashboard.
-  ctx.fillStyle='#555b60';ctx.fillRect(0,0,size,size);ctx.strokeStyle='#778086';ctx.lineWidth=1;
-  for(let i=0;i<=16;i++){ctx.beginPath();ctx.moveTo(i*size/16,0);ctx.lineTo(i*size/16,size);ctx.moveTo(0,i*size/16);ctx.lineTo(size,i*size/16);ctx.stroke();}
- }else if(name==='instrumentDisplay'){
-  ctx.fillStyle='#0b171c';ctx.fillRect(0,0,size,size);
-  ctx.strokeStyle='#254047';ctx.lineWidth=1;
-  for(let i=1;i<9;i++){ctx.beginPath();ctx.moveTo(size*.08,i*size*.1);ctx.lineTo(size*.93,i*size*.1);ctx.moveTo(i*size*.1,size*.12);ctx.lineTo(i*size*.1,size*.88);ctx.stroke();}
-  for(let trace=0;trace<3;trace++){
-   ctx.strokeStyle=['#68baba','#e2be73','#a5b5c4'][trace];ctx.lineWidth=2;ctx.beginPath();
-   for(let i=0;i<100;i++){const x=size*(.08+i*.0085),y=size*(.30+trace*.21+Math.sin(i*.18+trace)*.035+Math.cos(i*.057)*.022);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.stroke();
+  // Calibrated virtual-production LED volume sky/horizon cyclorama with optical tracking fiducials.
+  const sky=ctx.createLinearGradient(0,0,0,size*.64);
+  sky.addColorStop(0,'#172842');sky.addColorStop(.58,'#3a5a78');sky.addColorStop(1,'#c89e74');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,size,size*.64);
+  const gnd=ctx.createLinearGradient(0,size*.64,0,size);
+  gnd.addColorStop(0,'#5c5650');gnd.addColorStop(.35,'#35383e');gnd.addColorStop(1,'#1e2126');
+  ctx.fillStyle=gnd;ctx.fillRect(0,size*.64,size,size*.36);
+  ctx.strokeStyle='rgba(255,232,196,0.35)';ctx.lineWidth=Math.max(1,size/512);
+  ctx.beginPath();ctx.moveTo(0,size*.64);ctx.lineTo(size,size*.64);ctx.stroke();
+  ctx.strokeStyle='rgba(190,214,230,0.22)';
+  for(let gx=1;gx<8;gx++)for(let gy=1;gy<6;gy++){
+   const fx=gx*size/8,fy=gy*size/6,arm=size*.012;
+   ctx.beginPath();ctx.moveTo(fx-arm,fy);ctx.lineTo(fx+arm,fy);ctx.moveTo(fx,fy-arm);ctx.lineTo(fx,fy+arm);ctx.stroke();
   }
-  ctx.fillStyle='#a6bdc4';ctx.font=`${Math.round(size*.035)}px sans-serif`;ctx.fillText('ACQUISITION / PREVIEW',size*.08,size*.075);
+  const patches=['#d4a843','#5eb8aa','#6a92bd','#b86b5e','#dcdad2','#2a2f36'];
+  patches.forEach((col,idx)=>{ctx.fillStyle=col;ctx.fillRect(size*(.04+idx*.032),size*.93,size*.026,size*.032);});
+ }else if(name==='instrumentDisplay'){
+  ctx.fillStyle='#081318';ctx.fillRect(0,0,size,size);
+  ctx.strokeStyle='#1c353d';ctx.lineWidth=1;
+  for(let i=1;i<10;i++){ctx.beginPath();ctx.moveTo(size*.06,i*size*.092);ctx.lineTo(size*.94,i*size*.092);ctx.moveTo(i*size*.094,size*.10);ctx.lineTo(i*size*.094,size*.90);ctx.stroke();}
+  for(let trace=0;trace<3;trace++){
+   ctx.strokeStyle=['#66d2c4','#dfba6b','#8fb2cf'][trace];ctx.lineWidth=Math.max(1.5,size/256);ctx.beginPath();
+   for(let i=0;i<=110;i++){const x=size*(.06+i*.008),y=size*(.26+trace*.18+Math.sin(i*.19+trace*1.1)*.042+Math.cos(i*.063+trace)*.024);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.stroke();
+  }
+  for(let b=0;b<28;b++){
+   const h=size*(.04+.11*Math.abs(Math.sin(b*.43+.7))*Math.exp(-b*.035));
+   ctx.fillStyle=b%4===0?'#dfba6b':'#4ca89e';
+   ctx.fillRect(size*(.07+b*.03),size*.88-h,size*.018,h);
+  }
+  ctx.fillStyle='#b8d0d6';ctx.font=`600 ${Math.round(size*.032)}px monospace`;ctx.fillText('SPECTRAL / PHASOR ACQUISITION',size*.06,size*.068);
  }else if(name==='display'){
   paintSurface(ctx,'display');
  }

@@ -121,11 +121,11 @@ export function createInteriorPipeline(scene,camera,quality='balanced'){
  return result;
 }
 // The surrounding campus is drawn once per floor, using its exterior coordinates.
-export function createExteriorBackdrop(scene,layout,level,{CreateCylinder,StandardMaterial,DynamicTexture,Color3,Mesh},facility){
+export function createExteriorBackdrop(scene,layout,level,{CreateCylinder,StandardMaterial,DynamicTexture,Color3,Mesh},facility,{quality='balanced',solarMode='day'}={}){
  const ground=-level*4.2,top=60,bottom=ground-40,radius=Math.max(layout.w,layout.d)*.5+55;
- const width=2048,height=512;
+ const width=quality==='high'?3072:2048,height=quality==='high'?768:512;
  const tex=new DynamicTexture('exterior view',{width,height},scene,true);
- paintWindowVista(tex.getContext(),width,height,{facility,top,bottom,ground,radius});tex.update();tex.wrapU=1;
+ paintWindowVista(tex.getContext(),width,height,{facility,top,bottom,ground,radius,solarMode});tex.update();tex.wrapU=1;
  const m=new StandardMaterial('exterior view',scene);// StandardMaterial adds (not multiplies) emissive texture and diffuse under disableLighting.
  m.disableLighting=true;m.diffuseColor=Color3.Black();m.specularColor=Color3.Black();m.emissiveColor=Color3.Black();m.emissiveTexture=tex;tex.level=1;m.backFaceCulling=false;m.fogEnabled=false;
  const view=CreateCylinder('exterior view',{height:top-bottom,diameter:radius*2,tessellation:64,cap:0,sideOrientation:Mesh.BACKSIDE},scene);

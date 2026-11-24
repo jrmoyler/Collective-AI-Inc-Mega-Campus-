@@ -13,11 +13,16 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
 // Presets are deliberately restrained; see DESIGN.md (September 17).
 export const GRADE_PRESETS=Object.freeze({
+ dawn:Object.freeze({contrast:.13,saturation:1.02,vibrance:.09,shadowTint:[.975,.99,1.03],highlightTint:[1.025,1.005,.98],vignette:.18,dither:1}),
  day:Object.freeze({contrast:.14,saturation:1.02,vibrance:.1,shadowTint:[.985,1,1.02],highlightTint:[1.015,1.005,.985],vignette:.16,dither:1}),
+ golden:Object.freeze({contrast:.15,saturation:1.03,vibrance:.11,shadowTint:[.975,.985,1.025],highlightTint:[1.035,1.005,.965],vignette:.19,dither:1}),
  dusk:Object.freeze({contrast:.1,saturation:1,vibrance:.06,shadowTint:[.97,.99,1.04],highlightTint:[1.03,1,.96],vignette:.22,dither:1}),
 });
 
-export function gradePreset(day){return day?GRADE_PRESETS.day:GRADE_PRESETS.dusk;}
+export function gradePreset(mode){
+ if(typeof mode==='string'&&GRADE_PRESETS[mode])return GRADE_PRESETS[mode];
+ return mode?GRADE_PRESETS.day:GRADE_PRESETS.dusk;
+}
 
 export const GradeShader={
  name:'CampusGradeShader',

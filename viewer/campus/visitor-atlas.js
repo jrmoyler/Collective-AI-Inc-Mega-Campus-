@@ -35,30 +35,49 @@ export function bindVisitorAtlas(visit) {
     visit(id,floor);
     updateTrip();
   }
+  let hoverStop = -1;
   function renderPreview() {
     const circuit = circuits[preview];
     dialog.style.setProperty('--circuit',circuit.color);
     get('circuit-description').textContent = circuit.description;
     get('atlas-plate').setAttribute('aria-label',circuit.title + ' on the campus site plan. Numbered stops are listed below.');
     get('atlas-start').textContent = active?.route===preview ? 'Resume at stop '+(active.stop+1)+' →' : 'Start circuit →';
-    pins = drawPlate(get('atlas-plate'), circuit) || [];
+    pins = drawPlate(get('atlas-plate'), circuit, {currentFacility, hoverStop}) || [];
     get('atlas-stops').replaceChildren(...circuit.stops.map(([id,floor],i)=>{
       const f = FACILITIES.find(item=>item.id===id);
       const row=document.createElement('li'), button=document.createElement('button');
       const title=document.createElement('strong'), detail=document.createElement('small');
       title.textContent=f.name;
       detail.textContent=levelCode(f,floor)+' · '+f.program[floor].split(';')[0];
-      button.append(title,detail);button.onclick=()=>arrive(preview,i);row.append(button);return row;
+      button.append(title,detail);button.onclick=()=>arrive(preview,i);
+      button.onpointerenter=()=>{hoverStop=i;pins=drawPlate(get('atlas-plate'),circuit,{currentFacility,hoverStop})||[];};
+      button.onpointerleave=()=>{if(hoverStop===i){hoverStop=-1;pins=drawPlate(get('atlas-plate'),circuit,{currentFacility,hoverStop})||[];}};
+      row.append(button);return row;
     }));
   }
-  get('atlas-plate').onclick = event => {
+  function hitStop(event) {
     const rect=event.currentTarget.getBoundingClientRect();
     const scale=Math.min(rect.width/1060,rect.height/655);
     const x=event.clientX-rect.left-(rect.width-1060*scale)/2;
     const y=event.clientY-rect.top-(rect.height-655*scale)/2;
     const distances=pins.map(([u,v])=>Math.hypot(u*scale-x,v*scale-y));
     const nearest=Math.min(...distances);
-    if(nearest<=Math.max(18,16*scale))arrive(preview,distances.indexOf(nearest));
+    return nearest<=Math.max(18,16*scale)?distances.indexOf(nearest):-1;
+  }
+  get('atlas-plate').onpointermove = event => {
+    const hit=hitStop(event);
+    if(hit!==hoverStop){
+      hoverStop=hit;
+      event.currentTarget.style.cursor=hit>=0?'pointer':'default';
+      pins=drawPlate(get('atlas-plate'),circuits[preview],{currentFacility,hoverStop})||[];
+    }
+  };
+  get('atlas-plate').onpointerleave = event => {
+    if(hoverStop!==-1){hoverStop=-1;event.currentTarget.style.cursor='default';pins=drawPlate(get('atlas-plate'),circuits[preview],{currentFacility,hoverStop})||[];}
+  };
+  get('atlas-plate').onclick = event => {
+    const hit=hitStop(event);
+    if(hit>=0)arrive(preview,hit);
   };
   for(const [i,circuit] of circuits.entries())get('circuit-choice').add(new Option(circuit.title,i));
   get('atlas-open').onclick=()=>{

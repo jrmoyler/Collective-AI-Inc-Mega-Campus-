@@ -27,10 +27,10 @@ import {interiorPixelRatio} from './quality.js';
 // opposite winding. Without reversal every box renders its far (inside) faces, so floors
 // shade with downward normals and lights/IBL appear to come from below.
 export function frontFacing(indices){const out=new indices.constructor(indices.length);for(let i=0;i<indices.length;i+=3){out[i]=indices[i];out[i+1]=indices[i+2];out[i+2]=indices[i+1];}return out;}
-export function createInterior(canvas,f,{onRoom,onFloor,reduced=false,engineOverride=null,initialFloor=0,quality='balanced',onFrame=()=>{},onLifecycle=()=>{},onError=error=>console.error(error)}){
+export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=()=>{},reduced=false,engineOverride=null,initialFloor=0,quality='balanced',solarMode='day',onFrame=()=>{},onLifecycle=()=>{},onError=error=>console.error(error)}){
  const engine=engineOverride||new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true});
  const scale=()=>engine.setHardwareScalingLevel(1/interiorPixelRatio(globalThis.devicePixelRatio||1,quality));
- let scene,camera,layout,level=0,flight=null,currentRoom=null,disposed=false,shadow=null,shadowLight=null,lights=[],post=null;const held=new Set();let contextLost=false,awaitingFrame='floor-first-frame';
+ let scene,camera,layout,level=0,flight=null,currentRoom=null,disposed=false,shadow=null,shadowLight=null,lights=[],post=null;const held=new Set();let contextLost=false,awaitingFrame='floor-first-frame',roomKinds=[];
  function roomSign(room,index,floor){
   const mount=signMount(room);
   const tex=new DynamicTexture('room-sign',{width:768,height:240},scene,true);
@@ -94,20 +94,21 @@ export function createInterior(canvas,f,{onRoom,onFloor,reduced=false,engineOver
   }
   camera=new FreeCamera('visitor',new Vector3(layout.entry[0],1.67,layout.entry[1]),scene);camera.minZ=.06;camera.maxZ=160;camera.fov=.9;camera.speed=.26;camera.angularSensibility=3200;camera.inertia=.5;camera.checkCollisions=true;camera.applyGravity=false;camera.ellipsoid=new Vector3(.26,.76,.26);camera.keysUp=[87,38];camera.keysDown=[83,40];camera.keysLeft=[65,37];camera.keysRight=[68,39];camera.setTarget(new Vector3(layout.circulation[0].x,1.67,layout.circulation[0].z));camera.attachControl(canvas,true);
   // Image-based light carries the ambient; the hemisphere is only a faint bounce floor.
-  const hemi=new HemisphericLight('daylight fill',new Vector3(0,1,0),scene);hemi.intensity=engineOverride?.38:.42;hemi.diffuse=new Color3(.55,.52,.48);hemi.groundColor=new Color3(.62,.52,.4);hemi.specular=Color3.Black();scene.environmentIntensity=.8;
+  const hemi=new HemisphericLight('daylight fill',new Vector3(0,1,0),scene);hemi.intensity=engineOverride?.38:solarMode==='dusk'?.36:.42;hemi.diffuse=solarMode==='dusk'?new Color3(.46,.50,.58):new Color3(.55,.52,.48);hemi.groundColor=new Color3(.62,.52,.4);hemi.specular=Color3.Black();scene.environmentIntensity=solarMode==='dusk'?.72:.8;
   const roomMeshes=layout.rooms.map((_,i)=>scene.meshes.filter(m=>m.name.startsWith('room-'+(i+1)+':')||m.name.startsWith('occupants room '+(i+1)+'/')||m.name.startsWith('architecture room '+(i+1)+'/')));
   const daylit=layout.rooms.map((_,i)=>assembly.root.children.find(g=>g.name==='architecture room '+(i+1))?.userData.daylightDirection);
+  roomKinds=layout.rooms.map((_,i)=>assembly.root.children.find(g=>g.name.startsWith('room-'+(i+1)+':'))?.userData.kind||'workplace');
   const circulationMeshes=scene.meshes.filter(m=>m.name.startsWith('architecture circulation'));
   // Physically attenuated luminaires follow the ceiling diffuser grid of each room.
   lights=[];
   layout.rooms.forEach((r,i)=>{
-   const kind=assembly.root.children.find(g=>g.name.startsWith('room-'+(i+1)+':')).userData.kind;const technical=r.fitout?.technical||['lab','clinical','servers','industrial','electrical','process','fabrication','maintenance','stage','shielded','aerospace','logistics','algae','test-track'].includes(kind);
+   const kind=roomKinds[i];const technical=r.fitout?.technical||['lab','clinical','servers','industrial','electrical','process','fabrication','maintenance','stage','shielded','aerospace','logistics','algae','test-track'].includes(kind);
    const fx=Math.sin(r.angle),fz=Math.cos(r.angle),lx=Math.cos(r.angle),lz=-Math.sin(r.angle);
    const perRoom=quality==='high'||r.localWidth*r.localDepth>300?6:4,nx=r.localWidth>6.5?2:1,nz=Math.max(1,Math.min(Math.floor(perRoom/nx),Math.round(r.localDepth/4.6)));
    for(let a=0;a<nx;a++)for(let b=0;b<nz;b++){
     const lat=nx===1?0:(a?1:-1)*r.localWidth*.26,dep=(b+.5)/nz*r.localDepth;
     const lamp=new SpotLight('room luminaire '+i+'.'+(a*nz+b),new Vector3(r.doorX+fx*dep+lx*lat,r.height-.3,r.doorZ+fz*dep+lz*lat),new Vector3(0,-1,0),2.4,1.6,scene);lamp.innerAngle=1.3;
-    const area=r.localWidth*r.localDepth/(nx*nz);lamp.intensity=(technical?38:30)*Math.min(1.5,.75+area/40)*((r.height-.3)/3.6)**2;lamp.range=r.height*3.2;
+    const area=r.localWidth*r.localDepth/(nx*nz),duskBoost=solarMode==='dusk'?1.14:1;lamp.intensity=(technical?38:30)*duskBoost*Math.min(1.5,.75+area/40)*((r.height-.3)/3.6)**2;lamp.range=r.height*3.2;
     lamp.diffuse=technical?new Color3(.95,.97,1):new Color3(1,.84,.66);lamp.specular=lamp.diffuse.scale(.85);lamp.includedOnlyMeshes=roomMeshes[i];lights.push(lamp);
    }
   });
@@ -150,15 +151,22 @@ export function createInterior(canvas,f,{onRoom,onFloor,reduced=false,engineOver
    });
   }
   lightPassage();
-  // The visited room receives a shadowed key: sunlight through glazing, or a soft overhead key in internal rooms.
+  // The visited room receives a shadowed key: solar-mode daylight through glazing, or a soft overhead key in internal rooms.
   const key=new DirectionalLight('room key light',new Vector3(0,-1,0),scene);key.intensity=0;key.renderPriority=1;key.includedOnlyMeshes=[];shadowLight=key;
   function assignShadow(index){
    const r=layout.rooms[index],meshes=roomMeshes[index];if(!r)return;
    const daylight=daylit[index];
    const fx=Math.sin(r.angle),fz=Math.cos(r.angle),lx=Math.cos(r.angle),lz=-Math.sin(r.angle);
-   const dir=daylight?new Vector3(daylight[0]*.62-daylight[1]*.32,-.72,daylight[1]*.62+daylight[0]*.32):new Vector3(lx*.22+fx*.3,-1,lz*.22+fz*.3);dir.normalize();
+   const sunY=solarMode==='golden'?-.48:solarMode==='dawn'?-.52:-.72;
+   const dir=daylight?new Vector3(daylight[0]*.62-daylight[1]*.32,sunY,daylight[1]*.62+daylight[0]*.32):new Vector3(lx*.22+fx*.3,-1,lz*.22+fz*.3);dir.normalize();
    key.direction=dir;key.position=new Vector3(r.x,r.height,r.z).subtract(dir.scale(30));
-   key.intensity=daylight?4.5:.9;key.diffuse=daylight?new Color3(1,.9,.76):new Color3(1,.88,.74);key.specular=key.diffuse.clone();
+   if(daylight){
+    key.intensity=solarMode==='dusk'?1.25:solarMode==='dawn'?3.5:solarMode==='golden'?4.75:4.5;
+    key.diffuse=solarMode==='dusk'?new Color3(.64,.75,.96):solarMode==='golden'?new Color3(1,.79,.55):solarMode==='dawn'?new Color3(1,.84,.74):new Color3(1,.9,.76);
+   }else{
+    key.intensity=.95;key.diffuse=new Color3(1,.88,.74);
+   }
+   key.specular=key.diffuse.clone();
    key.includedOnlyMeshes=meshes;key.shadowMinZ=1;key.shadowMaxZ=70;
    if(engineOverride)return;
    if(!shadow){
@@ -171,24 +179,29 @@ export function createInterior(canvas,f,{onRoom,onFloor,reduced=false,engineOver
    for(const mesh of meshes)if(mesh.material&&mesh.material.alpha===1&&!['warm','blue','display','stageScreen','instrumentDisplay','contact'].includes(mesh.material.name))map.renderList.push(mesh);
   }
   assignShadow(0);
-  scene.onBeforeRenderObservable.add(()=>{lightPassage();const r=layout.rooms.findIndex(room=>Math.abs(camera.position.x-room.x)<room.w/2&&Math.abs(camera.position.z-room.z)<room.d/2);if(r>=0){if(currentRoom!==r){currentRoom=r;onRoom(layout.rooms[r].name);assignShadow(r);}}else if(currentRoom!==null){currentRoom=null;onRoom('Arrival corridor');}});
-  if(!engineOverride){createExteriorBackdrop(scene,layout,l,{CreateCylinder,StandardMaterial,DynamicTexture,Color3,Mesh},f);post=createInteriorPipeline(scene,camera,quality);}
+  scene.onBeforeRenderObservable.add(()=>{lightPassage();const r=layout.rooms.findIndex(room=>Math.abs(camera.position.x-room.x)<room.w/2&&Math.abs(camera.position.z-room.z)<room.d/2);if(r>=0){if(currentRoom!==r){currentRoom=r;onRoom(layout.rooms[r].name,r,{...layout.rooms[r],kind:roomKinds[r]});assignShadow(r);}}else if(currentRoom!==null){currentRoom=null;onRoom('Arrival corridor',-1,null);}});
+  if(!engineOverride){createExteriorBackdrop(scene,layout,l,{CreateCylinder,StandardMaterial,DynamicTexture,Color3,Mesh},f,{quality,solarMode});post=createInteriorPipeline(scene,camera,quality);}
   layout.rooms.forEach((room,index)=>roomSign(room,index,l));
   arrivalIdentity(l);
 
-  onFloor(l,layout.rooms);onRoom('Arrival corridor');awaitingFrame='floor-first-frame';
+  onFloor(l,layout.rooms,layout);onRoom('Arrival corridor',-1,null);
+  if(!engineOverride)onPose({x:camera.position.x,z:camera.position.z,yaw:gaze().yaw,roomIndex:-1,roomKind:'corridor',moving:false});
+  awaitingFrame='floor-first-frame';
   }finally{assembly.root.traverse(object=>object.geometry?.dispose());}
  }
  function stop(){flight=null;}
  // Current gaze as plan yaw/pitch (yaw = atan2(dx,dz)); the right-handed camera looks down local -Z.
  function gaze(){const d=camera.getDirection(new Vector3(0,0,-1));return {yaw:Math.atan2(d.x,d.z),pitch:Math.atan2(d.y,Math.hypot(d.x,d.z)||1e-6)};}
- function pose(x,z,yaw,pitch){camera.position.set(x,1.67,z);const c=Math.cos(pitch);camera.setTarget(new Vector3(x+Math.sin(yaw)*c,1.67+Math.sin(pitch),z+Math.cos(yaw)*c));}
+ function pose(x,z,yaw,pitch){
+  camera.position.set(x,1.67,z);const c=Math.cos(pitch);camera.setTarget(new Vector3(x+Math.sin(yaw)*c,1.67+Math.sin(pitch),z+Math.cos(yaw)*c));
+  if(!engineOverride)onPose({x,z,yaw,roomIndex:currentRoom??-1,roomKind:currentRoom!==null&&roomKinds?.[currentRoom]?roomKinds[currentRoom]:'corridor',moving:!!flight});
+ }
  // Room stops walk a filleted route at a steady pace, then settle the gaze on the room.
  function visit(index){stop();const r=layout.rooms[index];if(!r)return;
   const route=routeToRoom(layout,[camera.position.x,camera.position.z],index);const {yaw,pitch}=gaze();
   const plan=planFlight({from:[camera.position.x,camera.position.z],yaw,pitch,route,focus:roomFocus(r,route.at(-1),index),focusHeight:1.32});
   camera.detachControl();camera.cameraDirection.set(0,0,0);camera.cameraRotation.set(0,0);
-  const arrive=()=>{if(disposed)return;flight=null;currentRoom=index;camera.attachControl(canvas,true);onRoom(r.name);};
+  const arrive=()=>{if(disposed)return;flight=null;currentRoom=index;camera.attachControl(canvas,true);onRoom(r.name,index,{...r,kind:roomKinds[index]});if(!engineOverride)onPose({x:camera.position.x,z:camera.position.z,yaw:gaze().yaw,roomIndex:index,roomKind:roomKinds[index],moving:false});};
   if(reduced||plan.duration<=0){pose(plan.final.x,plan.final.z,plan.final.yaw,plan.final.pitch);arrive();return;}
   flight={plan,t:0,index,arrive};
  }
@@ -199,16 +212,34 @@ export function createInterior(canvas,f,{onRoom,onFloor,reduced=false,engineOver
  function interrupt(){stop();camera?.attachControl(canvas,true);}
  const TURN_KEYS={q:'turn-left',Q:'turn-left',e:'turn-right',E:'turn-right'};
  const typing=e=>/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||'')||e.ctrlKey||e.metaKey||e.altKey;
- const onKey=e=>{if(typing(e))return;if(['w','a','s','d','W','A','S','D','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))interrupt();if(TURN_KEYS[e.key]){interrupt();held.add(TURN_KEYS[e.key]);}};
+ const onKey=e=>{if(typing(e))return;if(/^[1-6]$/.test(e.key)){const idx=Number(e.key)-1;if(layout?.rooms?.[idx]){e.preventDefault?.();visit(idx);}return;}if(['w','a','s','d','W','A','S','D','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))interrupt();if(TURN_KEYS[e.key]){interrupt();held.add(TURN_KEYS[e.key]);}};
  const onKeyUp=e=>{if(TURN_KEYS[e.key])held.delete(TURN_KEYS[e.key]);};
+ let tapStart=null;
+ const onPointerDown=e=>{tapStart=[e.clientX??0,e.clientY??0];interrupt();};
+ const onPointerUp=e=>{
+  if(!tapStart||engineOverride||!scene||!canvas?.getBoundingClientRect)return;
+  const dx=(e.clientX??0)-tapStart[0],dy=(e.clientY??0)-tapStart[1];tapStart=null;
+  if(Math.hypot(dx,dy)>5)return;
+  const rect=canvas.getBoundingClientRect();
+  const hit=scene.pick((e.clientX-rect.left)*(engine.getRenderWidth()/Math.max(1,rect.width)),(e.clientY-rect.top)*(engine.getRenderHeight()/Math.max(1,rect.height)));
+  const m=hit?.pickedMesh;if(!m||m.name==='exterior view')return;
+  const roomMatch=m.name.match(/^room-(\d+):\s*([^/]+)/);
+  const comp=(m.metadata?.components||[]).find(c=>!/floor|wall|ceiling|skirting|plinth|jamb|lintel|mullion|sill|head|diffuser|outlet|sprinkler|smoke/i.test(c));
+  if(comp||roomMatch){
+   const rIdx=roomMatch?Number(roomMatch[1])-1:currentRoom;
+   const roomName=rIdx>=0&&layout.rooms[rIdx]?layout.rooms[rIdx].name:null;
+   onInspect({fixture:comp?.replace(/^CF-\d+-L\d+-R\d+\s+/,'')||null,roomIndex:rIdx,roomName});
+  }
+ };
  const resize=()=>{scale();engine.resize();};
  const blur=()=>{stop();held.clear();camera?.detachControl();if(camera){camera.cameraDirection.set(0,0,0);camera.cameraRotation.set(0,0);camera.attachControl(canvas,true);}};
  const lostObserver=engine.onContextLostObservable.add(()=>{contextLost=true;blur();onLifecycle('interior-context-lost',{facility:f.key,floor:level+1});});
  const restoredObserver=engine.onContextRestoredObservable.add(()=>{if(disposed)return;contextLost=false;awaitingFrame='interior-context-restored';});
- function dispose(){if(disposed)return;disposed=true;stop();held.clear();engine.stopRenderLoop();engine.onContextLostObservable.remove(lostObserver);engine.onContextRestoredObservable.remove(restoredObserver);canvas.removeEventListener('pointerdown',interrupt);window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',onKeyUp);window.removeEventListener('resize',resize);window.removeEventListener('blur',blur);post?.dispose();shadow?.dispose();scene?.dispose();engine.dispose();}
+ function dispose(){if(disposed)return;disposed=true;stop();held.clear();engine.stopRenderLoop();engine.onContextLostObservable.remove(lostObserver);engine.onContextRestoredObservable.remove(restoredObserver);canvas.removeEventListener('pointerdown',onPointerDown);canvas.removeEventListener?.('pointerup',onPointerUp);window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',onKeyUp);window.removeEventListener('resize',resize);window.removeEventListener('blur',blur);post?.dispose();shadow?.dispose();scene?.dispose();engine.dispose();}
+ let prevX=NaN,prevZ=NaN;
  try{
-  scale();canvas.addEventListener('pointerdown',interrupt);window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKeyUp);window.addEventListener('resize',resize);window.addEventListener('blur',blur);
-  build(initialFloor);engine.runRenderLoop(()=>{if(!scene||disposed||contextLost||document.hidden)return;try{const dt=Math.min(engine.getDeltaTime()/1000,.05);fly(dt);turn(dt);if(held.size){interrupt();const fwd=camera.getDirection(new Vector3(0,0,-1));fwd.y=0;fwd.normalize();const right=camera.getDirection(Vector3.Right());right.y=0;const delta=Vector3.Zero();if(held.has('forward'))delta.addInPlace(fwd);if(held.has('back'))delta.subtractInPlace(fwd);if(held.has('left'))delta.subtractInPlace(right);if(held.has('right'))delta.addInPlace(right);camera.cameraDirection.addInPlace(delta.scale(dt*2.5));}camera.position.y=1.67;scene.render();if(!engineOverride&&!scene.isReady())return;if(awaitingFrame){onLifecycle(awaitingFrame,{facility:f.key,floor:level+1});awaitingFrame=null;}onFrame({engine:'Babylon.js',facility:f.key,floor:level+1,frameMs:engine.getDeltaTime(),width:engine.getRenderWidth(),height:engine.getRenderHeight(),meshes:scene.meshes.length});}catch(error){dispose();onError(error);}});
+  scale();canvas.addEventListener('pointerdown',onPointerDown);canvas.addEventListener?.('pointerup',onPointerUp);window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKeyUp);window.addEventListener('resize',resize);window.addEventListener('blur',blur);
+  build(initialFloor);engine.runRenderLoop(()=>{if(!scene||disposed||contextLost||document.hidden)return;try{const dt=Math.min(engine.getDeltaTime()/1000,.05);fly(dt);turn(dt);if(held.size){interrupt();const fwd=camera.getDirection(new Vector3(0,0,-1));fwd.y=0;fwd.normalize();const right=camera.getDirection(Vector3.Right());right.y=0;const delta=Vector3.Zero();if(held.has('forward'))delta.addInPlace(fwd);if(held.has('back'))delta.subtractInPlace(fwd);if(held.has('left'))delta.subtractInPlace(right);if(held.has('right'))delta.addInPlace(right);camera.cameraDirection.addInPlace(delta.scale(dt*2.5));}camera.position.y=1.67;scene.render();if(!engineOverride&&!scene.isReady())return;if(!engineOverride){const moving=Number.isFinite(prevX)&&Math.hypot(camera.position.x-prevX,camera.position.z-prevZ)>.008;prevX=camera.position.x;prevZ=camera.position.z;onPose({x:camera.position.x,z:camera.position.z,yaw:gaze().yaw,roomIndex:currentRoom??-1,roomKind:currentRoom!==null?roomKinds[currentRoom]:'corridor',moving:moving||!!flight});}if(awaitingFrame){onLifecycle(awaitingFrame,{facility:f.key,floor:level+1});awaitingFrame=null;}onFrame({engine:'Babylon.js',facility:f.key,floor:level+1,frameMs:engine.getDeltaTime(),width:engine.getRenderWidth(),height:engine.getRenderHeight(),meshes:scene.meshes.length});}catch(error){dispose();onError(error);}});
  }catch(error){dispose();throw error;}
- return {getCanvas:()=>canvas,getScene:()=>scene,getCamera:()=>camera,setFloor(l){if(disposed)return;const previous=scene;try{build(l);}catch(error){if(scene===previous&&!previous.isDisposed)throw error;dispose();onError(error);}},visit,setQuality(value){if(disposed)return;quality=value;scale();if(scene&&camera&&!engineOverride){post?.dispose();post=createInteriorPipeline(scene,camera,quality);}engine.resize();},hold(key,value){if(disposed)return;if(value)held.add(key);else held.delete(key);},dispose};
+ return {getCanvas:()=>canvas,getScene:()=>scene,getCamera:()=>camera,getFloor:()=>level,getLayout:()=>layout,setFloor(l){if(disposed)return;const previous=scene;try{build(l);}catch(error){if(scene===previous&&!previous.isDisposed)throw error;dispose();onError(error);}},visit,setQuality(value){if(disposed)return;quality=value;scale();if(scene&&camera&&!engineOverride){post?.dispose();post=createInteriorPipeline(scene,camera,quality);}engine.resize();},setSolarMode(mode){if(disposed||solarMode===mode)return;solarMode=mode;if(scene&&!engineOverride)build(level);},hold(key,value){if(disposed)return;if(value)held.add(key);else held.delete(key);},dispose};
 }
