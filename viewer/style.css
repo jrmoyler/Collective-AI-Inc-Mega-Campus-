@@ -203,3 +203,22 @@ body.hovering-facility #app canvas { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) { #directory, #detail { transition: none; } .tour-progress { display: none; } }
 @media (max-width: 760px) { body:has(#welcome:not([hidden])) #scene-caption { display: none; } }
+
+/* GPU-composited markers, live interior key-plan, active room state & plan-to-3D action. */
+.marker { left: 0; top: 0; will-change: transform; transition: background .15s, border-color .15s, color .15s; }
+#interior:not([hidden]) { animation: interior-fade .26s cubic-bezier(.2, .7, .2, 1); }
+@keyframes interior-fade { from { opacity: 0; } to { opacity: 1; } }
+.interior-plan-btn { margin-left: auto; font-size: 12px; padding: 8px 12px; min-height: 40px; }
+.interior-top .quality-control { margin-left: 0; }
+#interior-minimap { width: 100%; height: 126px; display: block; margin: 8px 0 8px; border: 1px solid var(--line); border-radius: 3px; background: #09131e; }
+#room-list button[aria-current="location"] { border-color: var(--teal); color: #9af2dd; background: #112a33; }
+#rooms p.room-detail { font: 11px/1.45 var(--mono); color: var(--muted); margin: 4px 0 8px; }
+#plan-enter-room { width: 100%; margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 760px) {
+  #interior-minimap, .interior-plan-btn, #rooms p.room-detail { display: none; }
+  .interior-top .quality-control { grid-column: span 2; justify-self: start; }
+}
+@media (max-height: 540px) and (max-width: 950px) {
+  #interior-minimap, #rooms p.room-detail { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #interior:not([hidden]) { animation: none; } }

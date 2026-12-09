@@ -3,7 +3,7 @@ import {roadDefs} from './road-layout.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {botanicalMaterial,barkMaterial,speciesTemplates,CROWN_RATIO} from './botanical.js';
-import {Batch,materials,cylinder,ring,line,seeded,kineticRoadMaterial} from './geometry.js';
+import {Batch,materials,cylinder,ring,line,seeded,kineticRoadMaterial,setSurfaceOffset} from './geometry.js';
 import {addWaterfrontOverlook} from './waterfront.js';
 import {createStreetscape} from './world-streetscape.js';
 import {planGroundcover,createGroundcover} from './world-groundcover.js';
@@ -97,7 +97,8 @@ function groundMaterial(site,{stripes=0}={}){
 
 // Asphalt with aggregate, repairs, tyre polish and worn painted markings.
 function asphaltMaterial(halfWidth,index){
- const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.9,metalness:0,envMapIntensity:.6,polygonOffset:true,polygonOffsetFactor:-index*.5,polygonOffsetUnits:-index*2});
+ const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.9,metalness:0,envMapIntensity:.6});
+ if(index>0)setSurfaceOffset(m,-index*.5,-index*2);
  m.name='asphalt';
  m.onBeforeCompile=s=>{
   s.uniforms.uHalfWidth={value:halfWidth};
@@ -175,14 +176,15 @@ function stoneMaterial(color,name){
 }
 
 // Water: fresnel sky reflection (works with or without scene.environment),
-// animated tri-scale ripple normals, depth-tinted body colour and sun glints.
+// animated tri-scale ripple normals, depth-tinted body colour, shallow stone
+// caustics and directional sun-path glints.
 function waterMaterial(uniforms){
- const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.07,metalness:0,envMapIntensity:.3});
+ const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.065,metalness:0,envMapIntensity:.42});
  m.name='water';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,uniforms);
   shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;');
-  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
+  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
   diffuseColor.rgb=mix(uShallow,uDeep,smoothstep(.0,.65,vWaterDepth));`)
    .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
@@ -201,15 +203,21 @@ function waterMaterial(uniforms){
   // sky: a darkened horizon band stands in for a planar reflection on mobile.
   vec3 wSurround=vec3(.03,.045,.035)+uHorizon*.1;
   vec3 wSky=mix(wSurround,mix(uHorizon*.85,uZenith,smoothstep(.2,.6,wR.y)),smoothstep(.04,.34,wR.y));
-  outgoingLight=mix(outgoingLight,wSky,clamp(wF,0.0,1.0)*.85);
+  outgoingLight=mix(outgoingLight,wSky,clamp(wF,0.0,1.0)*.86);
   outgoingLight+=uHorizon*.05*(1.0-smoothstep(.0,.06,vWaterDepth));
   // Shoreline: a lapping band of broken, lit-by-the-sky froth against the
-  // coping. It is diffuse albedo scaled by the horizon light, never emissive.
+  // coping, plus subtle refracted caustics on shallow stone margins.
   float wShore=1.0-smoothstep(.0,.045,vWaterDepth);
   float wLap=texture2D(uRipple,waterWorld.xz*.21+vec2(uTime*.05,-uTime*.03)).x;
   float wBand=smoothstep(.5,.75,wLap+.35*sin(uTime*.8+waterWorld.x*.6+waterWorld.z*.45))*wShore;
   float wSkyLum=dot(uHorizon,vec3(.3,.55,.15));
   outgoingLight=mix(outgoingLight,vec3(.62,.66,.64)*wSkyLum*.55,wBand*.55*(1.0-smoothstep(60.0,500.0,wDist)));
+  float wCaustic=smoothstep(.36,.82,wA.x*.5+wB.y*.5+.5)*(1.0-smoothstep(.02,.28,vWaterDepth));
+  outgoingLight+=vec3(.26,.34,.32)*wSkyLum*wCaustic*.20*(1.0-smoothstep(35.0,220.0,wDist));
+  // Physical sun-path specular glints across animated ripples; vanishes below horizon.
+  vec3 wHalf=normalize(wV+normalize(uSunDir));
+  float wSpec=pow(max(dot(waterN,wHalf),0.0),240.0)*smoothstep(.02,.18,uSunDir.y);
+  outgoingLight+=uSunColor*wSpec*.78*(1.0-smoothstep(140.0,1200.0,wDist));
   #include <opaque_fragment>`);
  };
  m.customProgramCacheKey=()=>'landscape-water';
@@ -339,6 +347,7 @@ export function createLandscape(){
   uTime:{value:0},uRipple:{value:rippleTexture()},
   uShallow:{value:new T.Color(0x2c4a3e)},uDeep:{value:new T.Color(0x0b2129)},
   uHorizon:{value:new T.Color(0xb2ccdf)},uZenith:{value:new T.Color(0x5f8fc0)},
+  uSunDir:{value:new T.Vector3(-.35,.67,-.65)},uSunColor:{value:new T.Color(0xfff1dc)},
  };
 
  // ---- Roads (topology from the reference plan) ----
@@ -448,11 +457,13 @@ export function createLandscape(){
  }
  const lakes=new T.Mesh(mergeOrEmpty(lakeGeos),waterMat);lakes.name='lake';lakes.receiveShadow=true;
  const channels=new T.Mesh(mergeOrEmpty(channelGeos),waterMat);channels.name='water-channels';channels.receiveShadow=true;
- // Sky reflection follows the live fog/horizon colour (day and dusk).
+ // Sky reflection follows the live fog/horizon colour across both lakes and channels.
  const zenithTint=new T.Color(.55,.7,.95);
- lakes.onBeforeRender=(renderer,scene)=>{
+ const syncWaterSky=(renderer,scene)=>{
   const h=scene?.fog?.color||scene?.background;if(h?.isColor){waterUniforms.uHorizon.value.copy(h);waterUniforms.uZenith.value.copy(h).multiply(zenithTint);}
  };
+ lakes.onBeforeRender=syncWaterSky;
+ channels.onBeforeRender=syncWaterSky;
  root.add(lakes,channels);
  const coping=new T.Mesh(mergeOrEmpty(copingGeos),copingMat);coping.name='pond-coping';coping.castShadow=true;coping.receiveShadow=true;root.add(coping);
  const promenade=new T.Mesh(mergeOrEmpty(promenadeGeos),paverMat);promenade.name='pond-promenade';promenade.receiveShadow=true;root.add(promenade);
@@ -708,6 +719,10 @@ export function createLandscape(){
   // An optional eye position drives groundcover compaction; otherwise the eye
   // of the last perspective render is used (main.js passes only the clock).
   update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);},
+  setSolar(direction,color){
+   if(direction)waterUniforms.uSunDir.value.copy(direction).normalize();
+   if(color!==undefined)waterUniforms.uSunColor.value.set(color);
+  },
   streetscape:streetscape.root.userData.counts,groundcover,
   treeCount:trees.length,shrubCount:shrubs.length,
   species:Object.fromEntries(Object.entries(speciesMeshes).map(([k,v])=>[k,v.count])),

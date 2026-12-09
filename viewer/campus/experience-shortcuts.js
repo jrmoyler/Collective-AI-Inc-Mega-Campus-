@@ -13,6 +13,7 @@ export const SHORTCUTS = [
   { keys: ['E'], action: 'enter', label: 'Explore inside the selected facility' },
   { keys: ['P'], action: 'plan', label: 'Open the floor plan' },
   { keys: ['D'], action: 'day', label: 'Daylight / dusk' },
+  { keys: ['C'], action: 'solar', label: 'Cycle solar phase (first light · day · golden · dusk)' },
   { keys: ['L'], action: 'labels', label: 'Facility labels' },
   { keys: ['S'], action: 'systems', label: 'Connected systems panel' },
   { keys: ['M'], action: 'sound', label: 'Ambient sound on / off' },
@@ -21,7 +22,7 @@ export const SHORTCUTS = [
 
 const MAP = {
   '?': 'help', '/': 'search', a: 'aerial', n: 'north', g: 'ground', t: 'tour', f: 'focus', e: 'enter',
-  p: 'plan', d: 'day', l: 'labels', s: 'systems', m: 'sound', '[': 'prev-facility', ']': 'next-facility',
+  p: 'plan', d: 'day', c: 'solar', l: 'labels', s: 'systems', m: 'sound', '[': 'prev-facility', ']': 'next-facility',
 };
 
 function editable(target) {

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import * as T from 'three';
-import {seeded} from './geometry.js';
+import {seeded,setSurfaceOffset} from './geometry.js';
 
 // Street-level civil detail laid onto the swept carriageways built by
 // landscape.js: continental zebra crossings and stop bars on every junction
@@ -36,8 +36,9 @@ function worldVarying(shader){
 }
 // Thermoplastic road paint: tyre-worn patches let the asphalt show through.
 function paintMaterial(color,name){
- // The swept asphalt uses a negative polygon offset; paint must win against it.
- const m=new T.MeshStandardMaterial({color,roughness:.62,metalness:0,envMapIntensity:.5,name,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-24});
+ // The swept asphalt uses a negative polygon offset; paint must win against it
+ // under both standard and reversed depth buffers (via setSurfaceOffset).
+ const m=setSurfaceOffset(new T.MeshStandardMaterial({color,roughness:.62,metalness:0,envMapIntensity:.5,name}),-6,-24);
  m.onBeforeCompile=s=>{worldVarying(s);s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
   float ssWear=ssNoise(vSsWorld.xz*1.7)*.6+ssNoise(vSsWorld.xz*7.3)*.4;
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.045,.047,.05),smoothstep(.62,.86,ssWear)*.85);
@@ -47,7 +48,7 @@ function paintMaterial(color,name){
 }
 // Ductile iron: slotted grates and studded covers share one tiled pattern map.
 function ironMaterial(pattern,name){
- const m=new T.MeshStandardMaterial({color:0x4a4846,map:pattern,bumpMap:pattern,bumpScale:1.2,roughness:.58,metalness:.55,envMapIntensity:.7,name,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-24});
+ const m=setSurfaceOffset(new T.MeshStandardMaterial({color:0x4a4846,map:pattern,bumpMap:pattern,bumpScale:1.2,roughness:.58,metalness:.55,envMapIntensity:.7,name}),-6,-24);
  m.onBeforeCompile=s=>{worldVarying(s);s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
   diffuseColor.rgb*=mix(vec3(1.0),vec3(1.12,.92,.78),smoothstep(.55,.9,ssNoise(vSsWorld.xz*5.0)));`);};
  m.customProgramCacheKey=()=>'world-streetscape-iron';
@@ -111,7 +112,7 @@ export function createStreetscape(roads,clearance,blocked){
  const root=new T.Group();root.name='world-streetscape';
  const plan=planStreetscape(roads,clearance,blocked);
  const paint=paintMaterial(0xd8d5cb,'zebra-thermoplastic');
- const tactileMat=new T.MeshStandardMaterial({color:0xb08a3e,map:studs(),roughness:.78,name:'tactile-paving'});
+ const tactileMat=setSurfaceOffset(new T.MeshStandardMaterial({color:0xb08a3e,map:studs(),roughness:.78,name:'tactile-paving'}),-2,-8);
  tactileMat.map.repeat.set(4,10);tactileMat.map.colorSpace=T.NoColorSpace;
  const grate=ironMaterial(slots(),'gully-grate'),cover=ironMaterial(studs(),'access-cover');
  const box=new T.BoxGeometry(1,1,1),disc=new T.CylinderGeometry(.36,.36,1,20);

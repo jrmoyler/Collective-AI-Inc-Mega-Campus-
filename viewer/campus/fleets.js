@@ -1,6 +1,7 @@
 // @ts-nocheck
 import * as T from 'three';
 import {SPIRES,FACILITIES} from './data.js';
+import {setSurfaceOffset} from './geometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -50,8 +51,8 @@ export const FLEET_MATERIALS={
  amber:std({name:'LED indicator',color:0x3a2000,emissive:0xff9a1f,emissiveIntensity:1.5,roughness:.25}),
  status:std({name:'autonomy status teal',color:0x0a2a25,emissive:0x00d9b5,emissiveIntensity:1.6,roughness:.3}),
  gold:std({name:'gold accent',color:0xd4a843,metalness:.9,roughness:.3}),
- contact:new T.MeshBasicMaterial({name:'contact shadow',color:0x000000,map:TEX.contact,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
- blob:new T.MeshBasicMaterial({name:'foot shadow',color:0x000000,map:TEX.blob,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
+ contact:setSurfaceOffset(new T.MeshBasicMaterial({name:'contact shadow',color:0x000000,map:TEX.contact,transparent:true,depthWrite:false}),-4,-4),
+ blob:setSurfaceOffset(new T.MeshBasicMaterial({name:'foot shadow',color:0x000000,map:TEX.blob,transparent:true,depthWrite:false}),-4,-4),
  carbon:std({name:'carbon fibre',color:0x1d2024,roughness:.38,metalness:.3}),
  droneShell:phys({name:'drone shell',color:0xe9ebea,roughness:.36,clearcoat:.6,clearcoatRoughness:.1}),
  motor:std({name:'anodised motor bell',color:0x2c3036,metalness:.85,roughness:.33}),
@@ -636,7 +637,7 @@ export function createFleets(roads){
   const travelled=a.speed*t,s=a.s0+travelled;
   a.route.sample(s,pos,dir);o.position.copy(pos);
   const yaw=Math.atan2(dir.x,dir.z);
-  if(a.kind==='vehicle'){o.rotation.set(0,yaw,0);const roll=travelled/o.userData.wheelRadius;for(const w of o.userData.wheels)w.rotation.x=roll;}
+  if(a.kind==='vehicle'){const curv=wrapAngle(a.route.yaw(s+3)-a.route.yaw(s-3))/6;const bodyRoll=T.MathUtils.clamp(curv*a.speed*.016,-.028,.028);o.rotation.set(0,yaw,bodyRoll);const roll=travelled/o.userData.wheelRadius;for(const w of o.userData.wheels)w.rotation.x=roll;}
   else if(a.kind==='humanoid'){o.rotation.set(0,yaw,0);poseHumanoid(a.rig,{phase:s/a.stride*Math.PI*2,walk:1,t,seed:a.seed,android:a.android});}
   else{
    // Coordinated turn: bank from yaw rate (tan φ = v·ω/g), nose-down cruise pitch.
@@ -654,7 +655,19 @@ export function createFleets(roads){
    o.userData.strobe.userData.hidden=((t+a.flight*.137)%1.2)>.08;
   }
  }
- return {root,counts,instanced:instancer.meshes,update(t,cameraPosition){
+ function setDusk(dusk){
+  const k=typeof dusk==='number'?Math.max(0,Math.min(1,dusk)):(dusk?1:0);
+  M.head.emissiveIntensity=.65+2.15*k;
+  M.tail.emissiveIntensity=.55+1.85*k;
+  M.amber.emissiveIntensity=.45+1.25*k;
+  M.status.emissiveIntensity=.75+1.10*k;
+  M.navRed.emissiveIntensity=.85+2.35*k;
+  M.navGreen.emissiveIntensity=.85+2.35*k;
+  M.strobe.emissiveIntensity=1.2+3.0*k;
+  M.contact.opacity=.78-.26*k;
+  M.blob.opacity=.55-.18*k;
+ }
+ return {root,counts,instanced:instancer.meshes,setDusk,update(t,cameraPosition){
   if(!Number.isFinite(t))return;
   if(cameraPosition){eye.copy(cameraPosition);eyeKnown=true;}
   // Reduced motion freezes the clock: re-pose only when the view moves enough to change LOD.

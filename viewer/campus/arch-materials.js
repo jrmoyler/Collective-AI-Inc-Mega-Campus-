@@ -80,13 +80,32 @@ export function occupancyVariance(material,{cell=OCCUPANCY_CELL}={}){
 		#endif
 		archWorld = ( modelMatrix * archP ).xyz;
 	}`);
-  shader.fragmentShader='uniform vec2 archCell;\nvarying vec3 archWorld;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+  shader.fragmentShader='uniform vec2 archCell;\nvarying vec3 archWorld;\n'+shader.fragmentShader
+   .replace('#include <color_fragment>',`#include <color_fragment>
 	{
-		vec3 archC = floor( archWorld / vec3( archCell.x, archCell.y, archCell.x ) );
+		vec3 archCellCoord = archWorld / vec3( archCell.x, archCell.y, archCell.x );
+		vec3 archC0 = floor( archCellCoord );
+		vec3 archF0 = fract( archCellCoord );
+		float archH0 = fract( sin( archC0.x * 127.1 + archC0.y * 311.7 + archC0.z * 74.7 ) * 43758.5453 );
+		float archBayEdge = min( min( archF0.x, 1.0 - archF0.x ), min( archF0.z, 1.0 - archF0.z ) );
+		float archPartition = 0.78 + 0.22 * smoothstep( 0.0, 0.13, archBayEdge );
+		float archDatum = 1.0 - 0.14 * smoothstep( 0.28, 0.18, archF0.y );
+		float archBlind = step( 0.78, fract( archH0 * 13.37 ) ) * smoothstep( 0.56 + 0.24 * fract( archH0 * 5.1 ), 0.62 + 0.24 * fract( archH0 * 5.1 ), archF0.y );
+		diffuseColor.rgb *= archPartition * archDatum * mix( 1.0, 0.62, archBlind );
+	}`)
+   .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+	{
+		vec3 archCellPos = archWorld / vec3( archCell.x, archCell.y, archCell.x );
+		vec3 archC = floor( archCellPos );
+		vec3 archF = fract( archCellPos );
 		float archH = fract( sin( archC.x * 127.1 + archC.y * 311.7 + archC.z * 74.7 ) * 43758.5453 );
 		float archLevel = archH < ${s[0][0].toFixed(3)} ? ${s[0][1].toFixed(3)} : archH < ${s[1][0].toFixed(3)} ? ${s[1][1].toFixed(3)} : archH < ${s[2][0].toFixed(3)} ? ${s[2][1].toFixed(3)} : ${s[3][1].toFixed(3)};
 		float archCool = step( 0.74, fract( archH * 7.13 ) );
-		totalEmissiveRadiance *= archLevel * mix( vec3( 1.0 ), vec3( 0.80, 0.93, 1.18 ), archCool );
+		float archEdge = 0.80 + 0.20 * smoothstep( 0.0, 0.12, min( min( archF.x, 1.0 - archF.x ), min( archF.z, 1.0 - archF.z ) ) );
+		float archWash = 0.74 + 0.36 * smoothstep( 0.08, 0.90, archF.y );
+		float archPool = 0.88 + 0.20 * ( 0.5 + 0.5 * cos( archF.x * 12.56637 ) ) * ( 0.5 + 0.5 * cos( archF.z * 6.28318 ) );
+		float archShade = 1.0 - 0.55 * step( 0.78, fract( archH * 13.37 ) ) * smoothstep( 0.58 + 0.22 * fract( archH * 5.1 ), 0.64 + 0.22 * fract( archH * 5.1 ), archF.y );
+		totalEmissiveRadiance *= archLevel * archEdge * archWash * archPool * archShade * mix( vec3( 1.0 ), vec3( 0.80, 0.93, 1.18 ), archCool );
 	}`);
  });
 }

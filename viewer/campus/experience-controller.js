@@ -162,6 +162,7 @@ export function bindExperience(api) {
     enter: () => api.selected && click('enter'),
     plan: () => api.selected && click('view-plan'),
     day: () => { click('day'); announce($('#day')?.getAttribute('aria-pressed') === 'true' ? 'Daylight' : 'Dusk'); },
+    solar: () => { const label = api.cycleSolar?.(); if (label) announce(label); },
     labels: () => { click('labels'); announce($('#labels')?.getAttribute('aria-pressed') === 'true' ? 'Labels shown' : 'Labels hidden'); },
     systems: () => click('layers-toggle'),
     sound: () => click('sound'),

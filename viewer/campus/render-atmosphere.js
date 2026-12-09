@@ -84,17 +84,26 @@ const fragment=`
 		float aerialColumn = exp( - aerialK * aerialY0 ) * ( abs( aerialX ) < 1e-4 ? 1.0 - 0.5 * aerialX : ( 1.0 - exp( - aerialX ) ) / aerialX );
 		float fogFactor = 1.0 - exp( - 3.0 / max( fogFar - fogNear, 1.0 ) * aerialDistance * aerialColumn );
 		vec3 aerialColor = fogColor;
+		float aerialSunWarmth = 0.0;
 		#if defined( RE_Direct ) && NUM_DIR_LIGHTS > 0
 			// Forward-scattering lobe toward the sun; hue only, so the sun's
 			// intensity never brightens the haze past the sky it sits in.
 			vec3 aerialSun = directionalLights[ 0 ].color;
 			aerialSun /= max( max( aerialSun.r, max( aerialSun.g, aerialSun.b ) ), 1e-3 );
 			float aerialCos = max( dot( normalize( vFogViewPosition ), directionalLights[ 0 ].direction ), 0.0 );
-			float aerialPhase = 0.18 * pow( aerialCos, 4.0 ) + 0.32 * pow( aerialCos, 24.0 );
+			float aerialPhase = 0.20 * pow( aerialCos, 3.5 ) + 0.34 * pow( aerialCos, 20.0 );
+			aerialSunWarmth = aerialPhase;
 			aerialColor = mix( fogColor, fogColor * aerialSun * 1.35, aerialPhase );
 		#endif
-		float aerialHorizon = smoothstep( ${AERIAL_HORIZON_FADE[0].toFixed(1)}, ${AERIAL_HORIZON_FADE[1].toFixed(1)}, length( aerialRay ) );
-		aerialColor = mix( aerialColor, fogColor * ${AERIAL_HORIZON_GAIN.toFixed(2)}, aerialHorizon );
+		// Match horizon radiance to the Preetham sky dome: bright daylight horizon is
+		// ~2x fogColor, while civil twilight (sun 5 deg above horizon) carries a warm
+		// Rayleigh rose-slate horizon glow above neutral twilight ground haze.
+		float aerialFogLum = dot( fogColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+		float aerialGain = mix( 1.0, ${AERIAL_HORIZON_GAIN.toFixed(2)}, smoothstep( 0.08, 0.42, aerialFogLum ) );
+		vec3 aerialTwilight = vec3( 0.160, 0.108, 0.118 ) + vec3( 0.22, 0.11, 0.04 ) * aerialSunWarmth;
+		vec3 aerialHorizonColor = mix( aerialTwilight, aerialColor * aerialGain, smoothstep( 0.06, 0.28, aerialFogLum ) );
+		float aerialHorizon = smoothstep( 2350.0, ${AERIAL_HORIZON_FADE[1].toFixed(1)}, length( aerialRay ) );
+		aerialColor = mix( aerialColor, aerialHorizonColor, aerialHorizon );
 		fogFactor = max( fogFactor, aerialHorizon );
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, aerialColor, fogFactor );
 	#endif
@@ -116,7 +125,43 @@ export function installAerialPerspective(ShaderChunk){
 // radiance in sky units, so glazing reflects ground below the horizon instead
 // of a second bright sky (DESIGN.md: glass must not glow).
 export const ATMOSPHERE_PRESETS=Object.freeze({
+ dawn:Object.freeze({fogColor:0x8fa3be,fogNear:850,fogFar:7200,exposure:1.05,environmentIntensity:.33,envGround:0x525949}),
  day:Object.freeze({fogColor:0xb9cddd,fogNear:900,fogFar:8000,exposure:1,environmentIntensity:.32,envGround:0x6c7458}),
- dusk:Object.freeze({fogColor:0x2c3556,fogNear:800,fogFar:6500,exposure:1.15,environmentIntensity:.35,envGround:0x24232a}),
+ golden:Object.freeze({fogColor:0xc4a992,fogNear:860,fogFar:7400,exposure:1.06,environmentIntensity:.34,envGround:0x625742}),
+ dusk:Object.freeze({fogColor:0x2c2b3d,fogNear:800,fogFar:6500,exposure:1.15,environmentIntensity:.35,envGround:0x24232a}),
 });
-export function atmospherePreset(day){return day?ATMOSPHERE_PRESETS.day:ATMOSPHERE_PRESETS.dusk;}
+
+export const SOLAR_PRESETS=Object.freeze({
+ dawn:Object.freeze({
+  id:'dawn',label:'First light',polar:77,azimuth:112,turbidity:2.1,rayleigh:2.1,mie:.0032,
+  sunIntensity:2.15,sunColor:0xffd3a8,hemiIntensity:.76,hemiSky:0x9eb8dc,hemiGround:0x433f34,
+  rimIntensity:.20,rimColor:0x9fbce0,bgColor:0x6e89ab,duskLevel:.42,bloomStrength:.14,
+ }),
+ day:Object.freeze({
+  id:'day',label:'Daylight',polar:48,azimuth:208,turbidity:1.6,rayleigh:1.8,mie:.0025,
+  sunIntensity:2.9,sunColor:0xfff1dc,hemiIntensity:.70,hemiSky:0xd6e6f2,hemiGround:0x5a5644,
+  rimIntensity:.18,rimColor:0xc4dbed,bgColor:0xa9c3d8,duskLevel:0,bloomStrength:0,
+ }),
+ golden:Object.freeze({
+  id:'golden',label:'Golden hour',polar:75,azimuth:256,turbidity:2.4,rayleigh:2.2,mie:.004,
+  sunIntensity:2.45,sunColor:0xffba74,hemiIntensity:.78,hemiSky:0xc8b8cf,hemiGround:0x4e4130,
+  rimIntensity:.22,rimColor:0x9bb2da,bgColor:0x8da0bc,duskLevel:.34,bloomStrength:.12,
+ }),
+ dusk:Object.freeze({
+  id:'dusk',label:'Dusk',polar:85,azimuth:35,turbidity:2.2,rayleigh:1.95,mie:.0028,
+  sunIntensity:1.9,sunColor:0xffae6a,hemiIntensity:1.0,hemiSky:0x4f64a0,hemiGround:0x2e2619,
+  rimIntensity:.22,rimColor:0x6f82c8,bgColor:0x111a33,duskLevel:1,bloomStrength:.26,
+ }),
+});
+
+export const SOLAR_ORDER=Object.freeze(['dawn','day','golden','dusk']);
+
+export function solarPreset(mode){
+ if(typeof mode==='string'&&SOLAR_PRESETS[mode])return SOLAR_PRESETS[mode];
+ return mode?SOLAR_PRESETS.day:SOLAR_PRESETS.dusk;
+}
+
+export function atmospherePreset(mode){
+ if(typeof mode==='string'&&ATMOSPHERE_PRESETS[mode])return ATMOSPHERE_PRESETS[mode];
+ return mode?ATMOSPHERE_PRESETS.day:ATMOSPHERE_PRESETS.dusk;
+}
