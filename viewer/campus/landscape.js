@@ -111,7 +111,9 @@ function asphaltMaterial(halfWidth,index){
   float patchN=lsFbm(vec2(along*.06,across*.2)+7.3);
   asp*=mix(1.0,.7,smoothstep(.63,.66,patchN));
   float lane=fract(aw/(uHalfWidth*.5));
-  float polish=exp(-pow((lane-.3)*7.0,2.0))+exp(-pow((lane-.7)*7.0,2.0));
+  // GLSL pow is undefined for negative bases, even for exponent 2.
+  vec2 tyre=(vec2(lane)-vec2(.3,.7))*7.0;
+  float polish=dot(exp(-tyre*tyre),vec2(1.0));
   asp*=1.0+.16*polish*(.6+.4*lsNoise(vec2(along*.2,across)));
   asp*=1.0-.25*smoothstep(.72,.8,lsNoise(vec2(along*.35,across*.9)+3.1))*(1.0-smoothstep(uHalfWidth-2.0,uHalfWidth-.6,aw));
   float fw=max(fwidth(across),.002);
@@ -183,8 +185,8 @@ function waterMaterial(uniforms){
  m.name='water';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;');
-  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
+  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;vBasinOffset=uv;');
+  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
   diffuseColor.rgb=mix(uShallow,uDeep,smoothstep(.0,.65,vWaterDepth));`)
    .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
@@ -193,11 +195,17 @@ function waterMaterial(uniforms){
   vec2 wC=texture2D(uRipple,waterWorld.xz*.023+vec2(uTime*.004,-uTime*.005)).xy*2.0-1.0;
   float wDist=length(cameraPosition-waterWorld);
   vec2 wSlope=(wA*.5+wB*.3+wC*.7)*mix(.24,.08,smoothstep(40.0,900.0,wDist));
+  // Pressure waves from each fountain break the reflected skyline. Fade
+  // before the 1.4 m crest spacing becomes subpixel at aerial distances.
+  float wRadius=length(vBasinOffset);
+  float wEnvelope=smoothstep(.3,2.0,wRadius)*(1.0-smoothstep(2.5,14.0,wRadius));
+  wEnvelope*=1.0-smoothstep(.2,.7,fwidth(wRadius));
+  wSlope+=vBasinOffset/max(.3,wRadius)*(.042*wEnvelope*sin(4.5*wRadius-5.4*uTime+.45*wA.y));
   vec3 waterN=normalize(vec3(-wSlope.x,1.0,-wSlope.y));
   normal=normalize((viewMatrix*vec4(waterN,0.0)).xyz);`)
    .replace('#include <opaque_fragment>',`
   vec3 wV=normalize(cameraPosition-waterWorld);
-  float wF=.02+.98*pow(1.0-max(dot(waterN,wV),0.0),5.0);
+  float wF=.02+.98*pow(1.0-clamp(dot(waterN,wV),0.0,1.0),5.0);
   vec3 wR=reflect(-wV,waterN);
   // Low reflection angles see the surrounding tree line and buildings, not open
   // sky: a darkened horizon band stands in for a planar reflection on mobile.
@@ -225,21 +233,27 @@ function waterMaterial(uniforms){
 }
 
 function sprayMaterial(uniforms,kind){
+ // Share the water's sky colour and sun. A fixed white spray glows at dusk.
+ const light=`uniform float uTime;uniform vec3 uHorizon;uniform vec3 uSunDir;uniform vec3 uSunColor;
+  varying vec2 vUv;
+  vec3 scatteredLight(){
+    return uHorizon*.88+uSunColor*(.58*max(uSunDir.y,0.0));
+  }`;
  return new T.ShaderMaterial({
   name:kind==='jet'?'fountain-spray':'fountain-foam',transparent:true,depthWrite:false,side:T.DoubleSide,
-  uniforms:{uTime:uniforms.uTime},
+  uniforms:{uTime:uniforms.uTime,uHorizon:uniforms.uHorizon,uSunDir:uniforms.uSunDir,uSunColor:uniforms.uSunColor},
   vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-  fragmentShader:kind==='jet'?`uniform float uTime;varying vec2 vUv;
+  fragmentShader:kind==='jet'?`${light}
    void main(){float streak=smoothstep(.15,.85,fract(vUv.x*16.0-uTime*2.4+sin(vUv.y*18.85)*.18));
     float fade=smoothstep(.0,.06,vUv.x)*(1.0-smoothstep(.8,1.0,vUv.x));
-    gl_FragColor=vec4(vec3(.82,.88,.9),(.22+.5*streak)*fade);
+    gl_FragColor=vec4(scatteredLight(),(.22+.5*streak)*fade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-   }`:`uniform float uTime;varying vec2 vUv;
+   }`:`${light}
    void main(){vec2 c=vUv-.5;float r=length(c)*2.0;float a=atan(c.y,c.x);
     float churn=.5+.5*sin(r*26.0-uTime*3.0+sin(a*7.0)*1.5);
     float alpha=(1.0-smoothstep(.55,1.0,r))*(.18+.32*churn)*smoothstep(.0,.15,r+.1);
-    gl_FragColor=vec4(vec3(.86,.9,.92),alpha);
+    gl_FragColor=vec4(scatteredLight(),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`,
@@ -290,7 +304,7 @@ function ribbon(pts,width,closed,y=0.22){
    p.push(c.x+(nx/len)*(width/2)*(s?1:-1),c.y,c.z+(nz/len)*(width/2)*(s?1:-1));
    uv.push(t*length/18,s);
   }
-  if(i<n){const j=i*2;idx.push(j,j+2,j+1,j+1,j+2,j+3);}
+  if(i<n){const j=i*2;idx.push(j,j+1,j+2,j+1,j+3,j+2);}
  }
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
@@ -351,7 +365,7 @@ export function createLandscape(){
  };
 
  // ---- Roads (topology from the reference plan) ----
- const roads=[],roadInfo=[];
+ const roads=[],roadInfo=[],walkEdges=[];
  for(const [pts,width,closed=false,kind='cyan'] of roadDefs){
   const curve=new T.CatmullRomCurve3(pts.map(([x,z])=>new T.Vector3(x,.22,z)),closed,'catmullrom',.25);
   roads.push({curve,width});roadInfo.push({pts,width,closed,kind,curve,hw:(width+1.4)/2,samples:sampleCurve(curve,2.5)});
@@ -377,12 +391,16 @@ export function createLandscape(){
   for(const side of [-1,1]){
    // Kerbs and footways stop where they would cross another carriageway.
    const blocked=samples.map(p=>roadClearance(p.x+p.nx*(hw+1.5)*side,p.z+p.nz*(hw+1.5)*side,ri)<3.2);
+   walkEdges.push({samples,side,hw,blocked});
    const skip=i=>blocked[i];
    curbGeos.push(sweep(samples,[{o0:hw,y0:.12,o1:hw,y1:.3,face:'in'},{o0:hw,y0:.3,o1:hw+.3,y1:.3,face:'up'}],{side,skip}));
    walkGeos.push(sweep(samples,[{o0:hw+.3,y0:.28,o1:hw+2.6,y1:.28,face:'up'},{o0:hw+2.6,y0:.28,o1:hw+2.6,y1:.02,face:'out'}],{side,skip}));
   }
   const {g}=ribbon(r.pts,.32,r.closed,.24);
-  const mat=kineticRoadMaterial(r.kind);kineticMats.push(mat);
+  // Follow the road's polygon offset, one step ahead of its surface but
+  // behind painted crossings. Without this the strip vanishes in aerials.
+  const mat=setSurfaceOffset(kineticRoadMaterial(r.kind),-ri*.5-.25,-ri*2-1);
+  kineticMats.push(mat);
   const m=new T.Mesh(g,mat);m.receiveShadow=true;m.name=r.kind==='gold'?'gold-ring-road':'kinetic-road';root.add(m);
  });
  const curbs=new T.Mesh(mergeOrEmpty(curbGeos),curbMat);curbs.name='curbs';curbs.receiveShadow=true;curbs.castShadow=true;root.add(curbs);
@@ -400,7 +418,32 @@ export function createLandscape(){
   channelSamples.push(sampleCurve(curve,2));
  }
  const insideLake=(x,z,margin=0)=>LAKES.some(([lx,lz,rx,rz],i)=>{const a=Math.atan2(-(z-lz)/rz,(x-lx)/rx),r=shoreRadius(i,a);return ((x-lx)/(rx*r+margin))**2+((z-lz)/(rz*r+margin))**2<1;});
- const channelClearance=(x,z)=>{let best=Infinity;for(const s of channelSamples)for(const p of s){const d=Math.hypot(x-p.x,z-p.z);if(d<best)best=d;}return best-3.6;};
+ const channelClearance=(x,z)=>{let best=Infinity;for(const s of channelSamples)for(const p of s){const d=(x-p.x)**2+(z-p.z)**2;if(d<best)best=d;}return Math.sqrt(best)-3.6;};
+ // Five ponds overlap carriageways in the supplied plan. Keep the roads
+ // on their fleet datum (.16 m), with water above the .04 m lawn but below
+ // the asphalt. Separate channel surfaces at the mouths to avoid z-fighting.
+ const lakeY=.11,channelY=.08;
+ // Rail only continuous footway spans over water. Exclude junction cutouts
+ // and batch into the same steel and graphite draws as the viewing decks.
+ for(const {samples,side,hw,blocked} of walkEdges){
+  let previous=null,posted=false;
+  for(const [i,p] of samples.entries()){
+   const x=p.x+p.nx*(hw+2.45)*side,z=p.z+p.nz*(hw+2.45)*side;
+   if(blocked[i]||(!insideLake(x,z,1)&&channelClearance(x,z)>1)){
+    previous=null;posted=false;continue;
+   }
+   if(previous){
+    const dx=x-previous.x,dz=z-previous.z,angle=Math.atan2(dx,dz);
+    if(!posted)b.box('dark',previous.x,.81,previous.z,.09,1.06,.09,angle);
+    b.box('dark',x,.81,z,.09,1.06,.09,angle);
+    for(const height of [.63,.98,1.36]){
+     b.box('steel',x-dx/2,height,z-dz/2,.075,.068,Math.hypot(dx,dz),angle);
+    }
+    posted=true;
+   }
+   previous={x,z};
+  }
+ }
  const lakeGeos=[],copingGeos=[],promenadeGeos=[],overlooks=[];
  for(const [i,[cx,cz]] of LAKES.entries()){
   const site=addWaterfrontOverlook(b,i,shorePoint,(x,z)=>
@@ -412,17 +455,20 @@ export function createLandscape(){
  }
  const K=9,SEG=128;
  for(const [lakeIndex] of LAKES.entries()){
-  // Polar grid so depth can be shaded from shore to centre.
-  const pos=[],depth=[],idx=[];
-  for(let k=0;k<=K;k++)for(let s=0;s<=SEG;s++){
-   const a=s/SEG*Math.PI*2,f=k/K;
-   const [ex,ez]=shorePoint(lakeIndex,a,.12),[cx,cz]=[LAKES[lakeIndex][0],LAKES[lakeIndex][1]];
-   pos.push(cx+(ex-cx)*f,.38,cz+(ez-cz)*f);depth.push(1-Math.pow(f,1.6));
+  // One shared centre vertex avoids degenerate triangles at the fountain.
+  // UVs are metre offsets from the jet, interpolated across the merged basins.
+  const [cx,cz]=LAKES[lakeIndex];
+  const pos=[cx,lakeY,cz],depth=[1],uv=[0,0],idx=[];
+  for(let k=1;k<=K;k++)for(let s=0;s<SEG;s++){
+   const [ex,ez]=shorePoint(lakeIndex,s/SEG*Math.PI*2,.12),f=k/K;
+   const dx=(ex-cx)*f,dz=(ez-cz)*f;
+   pos.push(cx+dx,lakeY,cz+dz);depth.push(1-Math.pow(f,1.6));uv.push(dx,dz);
+   const a=1+(k-1)*SEG+s,next=1+(k-1)*SEG+(s+1)%SEG;
+   if(k===1)idx.push(0,a,next);
+   else idx.push(a-SEG,a,next-SEG,next-SEG,a,next);
   }
-  for(let k=0;k<K;k++)for(let s=0;s<SEG;s++){const a=k*(SEG+1)+s,c=a+SEG+1;idx.push(a,c,a+1,a+1,c,c+1);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('waterDepth',new T.Float32BufferAttribute(depth,1));
-  g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.setIndex(idx);g.computeVertexNormals();
-  if(g.attributes.normal.getY(g.attributes.normal.count-1)<0){const ix=g.index.array;for(let i=0;i<ix.length;i+=3){const t=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=t;}g.computeVertexNormals();}
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
   lakeGeos.push(g);
   // Shoreline samples with outward normals for coping and promenade sweeps.
   const shore=[];let along=0;
@@ -433,7 +479,7 @@ export function createLandscape(){
    if(s)along+=Math.hypot(x-shore[s-1].x,z-shore[s-1].z);
    shore.push({x,z,nx,nz,along});
   }
-  const inlet=shore.map(p=>channelClearance(p.x,p.z)<1.2);
+  const inlet=shore.map(p=>channelClearance(p.x,p.z)<1.2||roadClearance(p.x,p.z)<4);
   const entry=overlooks[lakeIndex];
   const copingGap=i=>{
    if(inlet[i]||!entry)return inlet[i];
@@ -441,14 +487,22 @@ export function createLandscape(){
    const t=T.MathUtils.clamp(((entry.x-p.x)*dx+(entry.z-p.z)*dz)/(dx*dx+dz*dz),0,1);
    return Math.hypot(entry.x-p.x-dx*t,entry.z-p.z-dz*t)<1.2;
   };
-  copingGeos.push(sweep(shore,[{o0:0,y0:.26,o1:0,y1:.56,face:'in'},{o0:0,y0:.56,o1:.9,y1:.56,face:'up'},{o0:.9,y0:.56,o1:.9,y1:.02,face:'out'}],{skip:copingGap}));
+  copingGeos.push(sweep(shore,[{o0:0,y0:.02,o1:0,y1:.32,face:'in'},{o0:0,y0:.32,o1:.9,y1:.32,face:'up'},{o0:.9,y0:.32,o1:.9,y1:.02,face:'out'}],{skip:copingGap}));
   const promenadeBlocked=shore.map(p=>roadClearance(p.x+p.nx*2,p.z+p.nz*2)<4||FACILITIES.some(f=>Math.abs(p.x+p.nx*2-f.x)<f.w/2+1&&Math.abs(p.z+p.nz*2-f.z)<f.d/2+1));
-  promenadeGeos.push(sweep(shore,[{o0:.9,y0:.1,o1:3.4,y1:.1,face:'up'},{o0:3.4,y0:.1,o1:3.4,y1:.02,face:'out'}],{skip:i=>promenadeBlocked[i]||inlet[i]}));
+  promenadeGeos.push(sweep(shore,[{o0:.9,y0:.125,o1:3.4,y1:.125,face:'up'},{o0:3.4,y0:.125,o1:3.4,y1:.02,face:'out'}],{skip:i=>promenadeBlocked[i]||inlet[i]}));
  }
  const channelGeos=[];
  for(const samples of channelSamples){
-  const depth=[];const g=sweep(samples,[{o0:-3.6,y0:.1,o1:3.6,y1:.1,face:'up'}]);
-  const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)depth.push(.35*(1-Math.abs(uv.getY(i)/3.6-1)));
+  // A bank-to-bank quad has zero depth at every vertex. Split it at
+  // the centre to interpolate a continuous depth ramp on each half.
+  const depth=[],g=sweep(samples,[-3.6,0].map(o=>({
+   o0:o,y0:channelY,o1:o+3.6,y1:channelY,v0:o+3.6,face:'up',
+  })));
+  const uv=g.attributes.uv;
+  for(let i=0;i<uv.count;i++){
+   depth.push(.55*Math.max(0,1-Math.abs(uv.getY(i)/3.6-1)));
+   uv.setXY(i,0,0); // channels have no fountain
+  }
   g.setAttribute('waterDepth',new T.Float32BufferAttribute(depth,1));channelGeos.push(g);
   for(const side of [-1,1]){
    const blocked=samples.map(p=>insideLake(p.x+p.nx*3.9*side,p.z+p.nz*3.9*side,1)||roadClearance(p.x+p.nx*3.9*side,p.z+p.nz*3.9*side)<3.4);
@@ -471,14 +525,14 @@ export function createLandscape(){
  // Fountains: basin ring, central jet, arcing jets and churned foam.
  const jetGeos=[],foamGeos=[];
  for(const [x,z] of LAKES){
-  ring(b,copingMat,x,.44,z,2.5,.2);
-  jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(x,.4,z),new T.Vector3(x,2.6,z),new T.Vector3(x,4.8,z)]),8,.12,6,false));
+  ring(b,copingMat,x,lakeY+.06,z,2.5,.2);
+  jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(x,lakeY,z),new T.Vector3(x,lakeY+2.2,z),new T.Vector3(x,lakeY+4.4,z)]),8,.12,6,false));
   for(let j=0;j<12;j++){
    const a=j/12*Math.PI*2,pts=[];
-   for(let k=0;k<=10;k++){const t=k/10;pts.push(new T.Vector3(x+Math.cos(a)*2.3*(1-t*.92),.45+Math.sin(t*Math.PI)*2.2*(1-t*.25),z+Math.sin(a)*2.3*(1-t*.92)));}
+   for(let k=0;k<=10;k++){const t=k/10;pts.push(new T.Vector3(x+Math.cos(a)*2.3*(1-t*.92),lakeY+.18*(1-t)+4*t*(1-t)*1.95,z+Math.sin(a)*2.3*(1-t*.92)));}
    jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts),16,.05,4,false));
   }
-  const foam=new T.PlaneGeometry(5.4,5.4);foam.rotateX(-Math.PI/2);foam.translate(x,.41,z);foamGeos.push(foam);
+  const foam=new T.PlaneGeometry(5.4,5.4);foam.rotateX(-Math.PI/2);foam.translate(x,lakeY+.03,z);foamGeos.push(foam);
  }
  const spray=new T.Mesh(mergeOrEmpty(jetGeos),sprayMaterial(waterUniforms,'jet'));spray.name='fountain-spray';spray.renderOrder=2;
  const foam=new T.Mesh(mergeOrEmpty(foamGeos),sprayMaterial(waterUniforms,'foam'));foam.name='fountain-foam';foam.renderOrder=1;
@@ -668,16 +722,16 @@ export function createLandscape(){
      const side=dx*Math.cos(site.yaw)-dz*Math.sin(site.yaw),inward=dx*Math.sin(site.yaw)+dz*Math.cos(site.yaw);
      if(Math.abs(side)<site.width/2+.5&&inward>-3.5&&inward<5+site.depth)continue;
     }
-    if(channelClearance(x,z)<3)continue;
+    if(channelClearance(x,z)<3||roadClearance(x,z)<4)continue;
     (isReed?reeds:rocks).push({x,z,s:isReed?.8+random()*.5:.35+random()*.55,rot:random()*6.283});
    }
   }
  }
  const rockMesh=new T.InstancedMesh(rockGeo,stoneMaterial(0x8e8a80,'pond-rock'),rocks.length);rockMesh.name='pond-rocks';rockMesh.castShadow=true;rockMesh.receiveShadow=true;
- rocks.forEach((r,i)=>{dummy.position.set(r.x,.34,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s*1.3,r.s,r.s);dummy.updateMatrix();rockMesh.setMatrixAt(i,dummy.matrix);});
+ rocks.forEach((r,i)=>{dummy.position.set(r.x,lakeY-.04,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s*1.3,r.s,r.s);dummy.updateMatrix();rockMesh.setMatrixAt(i,dummy.matrix);});
  const reedMat=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.85,side:T.DoubleSide,name:'reeds'});
  const reedMesh=new T.InstancedMesh(reedGeo,reedMat,reeds.length);reedMesh.name='pond-reeds';reedMesh.castShadow=true;
- reeds.forEach((r,i)=>{dummy.position.set(r.x,.36,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s,r.s,r.s);dummy.updateMatrix();reedMesh.setMatrixAt(i,dummy.matrix);});
+ reeds.forEach((r,i)=>{dummy.position.set(r.x,lakeY-.02,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s,r.s,r.s);dummy.updateMatrix();reedMesh.setMatrixAt(i,dummy.matrix);});
  rockMesh.computeBoundingSphere();reedMesh.computeBoundingSphere();root.add(rockMesh,reedMesh);
 
  // ---- Street lamps ----
@@ -715,9 +769,8 @@ export function createLandscape(){
  root.add(b.finish('roads-gardens-street-furniture'));
  return {
   root,roads,kineticMats,overlooks,
-  // Existing per-frame hook (main.js calls landscape.update(clock)).
   // An optional eye position drives groundcover compaction; otherwise the eye
-  // of the last perspective render is used (main.js passes only the clock).
+  // of the last perspective render is used.
   update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);},
   setSolar(direction,color){
    if(direction)waterUniforms.uSunDir.value.copy(direction).normalize();

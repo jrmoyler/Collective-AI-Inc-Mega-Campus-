@@ -1,12 +1,11 @@
 """Build campus street furniture in Blender. Units: meters; exported Y-up.
-Run: blender --background --python scripts/blender_street_furniture.py
+Run: blender-5.3.1 -b --factory-startup --python-exit-code 1 --python scripts/blender_street_furniture.py
 Each named root is a separate prefab at ground origin, not a display arrangement.
 """
 import bpy
 import math
 import json
 from pathlib import Path
-from mathutils import Vector
 
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete(use_global=False)
@@ -15,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def material(name, color, roughness, metallic=0):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*color, 1)
-    mat.use_nodes = True
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    mat.use_backface_culling = True
     shader = mat.node_tree.nodes.get('Principled BSDF')
     shader.inputs['Base Color'].default_value = (*color, 1)
     shader.inputs['Roughness'].default_value = roughness
@@ -44,7 +45,7 @@ def finish(obj, name, mat, parent, bevel=0):
     if bevel:
         mod = obj.modifiers.new('Manufactured edge radius', 'BEVEL')
         mod.width = bevel
-        mod.segments = 3
+        mod.segments = 2 if bevel >= .005 else 1
         bpy.context.view_layer.objects.active = obj
         bpy.ops.object.modifier_apply(modifier=mod.name)
     for poly in obj.data.polygons:
@@ -66,15 +67,22 @@ def cylinder(name, radius, depth, loc, mat, parent, vertices=32, bevel=.008):
 def tube(name, points, radius, mat, parent):
     curve = bpy.data.curves.new(name, 'CURVE')
     curve.dimensions = '3D'
-    curve.resolution_u = 12
+    curve.resolution_u = 7
     curve.bevel_depth = radius
-    curve.bevel_resolution = 3
+    curve.bevel_resolution = 2
+    curve.use_fill_caps = True
     spline = curve.splines.new('BEZIER')
     spline.bezier_points.add(len(points)-1)
     for point, co in zip(spline.bezier_points, points):
         point.co = co
         point.handle_left_type = 'AUTO'
         point.handle_right_type = 'AUTO'
+    bpy.ops.object.select_all(action='DESELECT')
+    # Preserve the flat rails supporting the timber (avoid Bézier overshoot).
+    for first, second in zip(spline.bezier_points, list(spline.bezier_points)[1:]):
+        if first.co.z == second.co.z:
+            first.handle_right_type = 'VECTOR'
+            second.handle_left_type = 'VECTOR'
     obj = bpy.data.objects.new(name, curve)
     bpy.context.collection.objects.link(obj)
     obj.parent = parent
@@ -93,31 +101,49 @@ for i in range(4):
     slat = box(f'Back ash board {i}', (2.4, .045, .087), (0, .31+i*.018, .59+i*.101), wood[i+1], bench, .013)
     slat.rotation_euler.x = math.radians(-10)
 for x in [-.86, .86]:
-    tube('Continuous bent steel support', [(x,-.30,.06),(x,-.25,.40),(x,.18,.40),(x,.32,.49),(x,.405,.94)], .027, metal, bench)
-    box('Ground anchor foot', (.14,.18,.016), (x,-.3,.016), metal, bench, .009)
-    box('Rear anchor foot', (.14,.18,.016), (x,.23,.016), metal, bench, .009)
-    tube('Rear leg', [(x,.23,.025),(x,.23,.20),(x,.19,.40)], .027, metal, bench)
-    tube('Curved arm rest', [(x,-.26,.49),(x,-.23,.69),(x,.20,.70),(x,.34,.64)], .024, metal, bench)
+    # Tangent runs under every seat board and behind the inclined backrest.
+    tube('Continuous bent steel support', [
+        (x,-.30,.018),(x,-.30,.35),(x,-.25,.418),(x,-.12,.418),
+        (x,.18,.418),(x,.31,.434),(x,.35,.56),(x,.414,.922)],
+        .027, metal, bench)
+    for y in [-.30,.23]:
+        box('Anchor foot', (.14,.18,.024), (x,y,.012), metal, bench, .006)
+        cylinder('Foot ferrule', .042,.028,(x,y,.036),fastener,bench,16,.002)
+    tube('Rear leg', [(x,.23,.018),(x,.23,.20),(x,.19,.418)], .027, metal, bench)
+    tube('Curved arm rest', [
+        (x,-.25,.478),(x,-.25,.62),(x,-.19,.685),
+        (x,.18,.685),(x,.28,.657),(x,.36,.642)], .024, metal, bench)
+    box('Ash arm cap', (.085,.34,.036), (x,0,.715), wood[2], bench, .012)
     for y in [-.30,.23]:
         for dx in [-.043,.043]:
             cylinder('Exposed anchor head', .010,.005,(x+dx,y,.027),fastener,bench,12,.001)
     for i in range(6):
-        cylinder('Recessed slat screw', .005,.001,(x,-.27+i*.106,.488),fastener,bench,12,.0004)
+        cylinder('Recessed slat screw', .005,.001,(x,-.27+i*.106,.488),fastener,bench,8,.0004)
+box('Seat stretcher', (1.72,.064,.074), (0,-.047,.40), metal, bench, .008)
 
 bollard = root('Bollard')
 cylinder('Flanged base', .12,.022,(0,0,.011),metal,bollard)
-cylinder('Bollard body', .075,.73,(0,0,.39),metal,bollard)
+cylinder('Bollard body', .075,.73,(0,0,.384),metal,bollard)
+cylinder('Sleeve', .081,.116,(0,0,.078),metal,bollard,24,.004)
+cylinder('Brushed trim', .077,.012,(0,0,.14),fastener,bollard,24,.002)
 cylinder('Warm downward optic', .076,.037,(0,0,.764),light,bollard)
-cylinder('Light shielding crown', .092,.053,(0,0,.81),metal,bollard)
+cylinder('Light shielding crown', .092,.057,(0,0,.808),metal,bollard)
+for i in range(6):
+    a = i * math.tau / 6
+    fin = box('Lens guard', (.01,.016,.046), (.077*math.cos(a),.077*math.sin(a),.765), metal, bollard, .002)
+    fin.rotation_euler.z = a
 for a in [0, math.pi/2, math.pi, 3*math.pi/2]:
     cylinder('Base mounting screw', .008,.007,(math.cos(a)*.099,math.sin(a)*.099,.026),fastener,bollard,12,.001)
 
 planter = root('Planter')
 # Lathed hollow concrete shell: real inner wall and rounded rim, not solid cylinders.
-profile = [(.41,0),(.47,.035),(.53,.58),(.55,.66),(.544,.688),(.524,.70),(.498,.694),(.48,.668),(.458,.60),(.404,.13),(.39,.10)]
+profile = [
+    (.405,0),(.41,.04),(.47,.05),(.481,.15),(.473,.157),(.474,.17),(.485,.177),
+    (.524,.53),(.516,.537),(.517,.55),(.528,.557),(.55,.66),(.544,.688),
+    (.524,.70),(.498,.694),(.48,.668),(.458,.60),(.404,.13),(.39,.10)]
 verts = []
 faces = []
-segments = 64
+segments = 40
 for r,z in profile:
     verts.extend([(r*math.cos(i*math.tau/segments),r*math.sin(i*math.tau/segments),z) for i in range(segments)])
 for j in range(len(profile)-1):
@@ -130,7 +156,7 @@ mesh.update()
 obj = bpy.data.objects.new('Hollow precast planter', mesh)
 bpy.context.collection.objects.link(obj)
 finish(obj, obj.name, stone, planter)
-cylinder('Recessed planting bed', .462,.03,(0,0,.60),soil,planter,64,.006)
+cylinder('Recessed planting bed', .462,.03,(0,0,.60),soil,planter,40,.004)
 
 # Apply remaining weighted normals and merge by material under each prefab.
 # Three.js uses one shared geometry/material per merged part when instancing.
@@ -151,10 +177,10 @@ for prefab in [bench,bollard,planter]:
         obj.name = prefab.name + ' — ' + mat.name
 
 out = ROOT/'public/models/campus-street-furniture.glb'
-bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True, export_yup=True)
+bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_apply=True, export_yup=True, export_texcoords=False)
 report = {}
 for prefab in [bench,bollard,planter]:
-    coords = [obj.matrix_world@Vector(corner) for obj in prefab.children for corner in obj.bound_box]
+    coords = [obj.matrix_world @ v.co for obj in prefab.children for v in obj.data.vertices]
     lower = [min(v[a] for v in coords) for a in range(3)]
     upper = [max(v[a] for v in coords) for a in range(3)]
     report[prefab.name] = {'meshParts':len(prefab.children),'triangles':sum(sum(len(p.vertices)-2 for p in obj.data.polygons) for obj in prefab.children),'boundsBlenderZUp':[lower,upper]}

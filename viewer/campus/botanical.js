@@ -186,6 +186,10 @@ function broadleaf(seed,{limbs,trunkTop,crownY,crownR,crownH,cell=ATLAS_CELL.bro
  // Shell fill so the crown reads as foliage mass from every side.
  for(let j=0;j<(lite?9:18);j++){
   const d=k.randomDir(.3),s=.62+r()*.38,c=new T.Vector3(d.x*crownR*s,crownY+d.y*crownH*s,d.z*crownR*s);
+  // Anchor outer clusters to terminal foliage. Unconstrained shell samples
+  // could leave isolated leaves metres above a tree or between two crowns.
+  const nearest=tips.reduce((best,tip)=>tip.distanceToSquared(c)<best.distanceToSquared(c)?tip:best);
+  c.sub(nearest).clampLength(0,cardSize*(lite?.55:.4)).add(nearest);
   k.card(c,cardSize*(lite?1.6:1.05)*(1+r()*.4),d.clone().add(k.randomDir().multiplyScalar(.5)),k.randomDir(1),cell);
  }
  return k.finish();

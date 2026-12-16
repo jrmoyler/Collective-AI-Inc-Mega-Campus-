@@ -48,7 +48,7 @@ export function pathSampler(points){
   const seg=lengths[i]-lengths[i-1]||1,t=(s-lengths[i-1])/seg;
   return [points[i-1][0]+(points[i][0]-points[i-1][0])*t,points[i-1][1]+(points[i][1]-points[i-1][1])*t];
  }
- return {total,at};
+ return {total,at,nextPoint:s=>lengths.findIndex(length=>length>s)};
 }
 
 // Trapezoidal walking speed: ease into a steady pace, ease out at the stop.
@@ -90,7 +90,7 @@ export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focu
   const blend=faceTo?Math.max(tail*.75,settleT):0;
   y=faceTo?lerpAngle(y,finalYaw,Math.min(1,blend)):y;
   const p=pitch+(finalPitch-pitch)*(faceTo?Math.min(1,blend):smoothstep(t/Math.max(.001,turnTime)));
-  return {x,z,yaw:wrapAngle(y),pitch:p,done:t>=duration};
+  return {x,z,yaw:wrapAngle(y),pitch:p,nextPoint:path.nextPoint(s),done:t>=duration};
  }
  return {duration,length:path.total,points,sample,final:{x:end[0],z:end[1],yaw:wrapAngle(finalYaw),pitch:finalPitch}};
 }
@@ -103,6 +103,7 @@ export function roomFocus(room,stop,index=0){
  const a=room.angle||0,fx=Math.sin(a),fz=Math.cos(a),lx=Math.cos(a),lz=-Math.sin(a);
  const depth=room.localDepth||room.d||4,width=room.localWidth||room.w||4;
  const ox=room.doorX??room.x,oz=room.doorZ??room.z,lateral=(index%2?-1:1)*width*.16;
+ if(room.panoramic)return [ox+fx*depth,oz+fz*depth];
  const focus=[ox+fx*depth*.82+lx*lateral,oz+fz*depth*.82+lz*lateral];
  if(stop&&dist(stop,focus)<1.2)return [room.x,room.z];
  return focus;

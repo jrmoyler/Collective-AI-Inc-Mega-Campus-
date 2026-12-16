@@ -1,10 +1,10 @@
 import * as T from 'three';
-import pack from './occupant-meshes.json' with {type:'json'};
+import pack from './occupant-source.js';
 export const OCCUPANT_MATERIALS=pack.materials;
 export const OCCUPANT_VARIANTS=pack.variants.map(v=>v.name);
 const cache=new Map(),materials=new Map();
 function array(spec){
- const bytes=Uint8Array.from(atob(spec.data),c=>c.charCodeAt(0));
+ const bytes=spec.data instanceof Uint8Array?spec.data:Uint8Array.from(atob(spec.data),c=>c.charCodeAt(0));
  const Type=spec.type===5126?Float32Array:spec.type===5123?Uint16Array:Uint32Array;
  return new Type(bytes.buffer);
 }

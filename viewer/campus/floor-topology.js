@@ -45,7 +45,11 @@ export function buildFloorLayout(f,level){
    r.angle=vertical?direction*Math.PI/2:(direction<0?Math.PI:0);
    r.doorX=vertical?(direction<0?b.x+b.w:b.x):r.x;r.doorZ=vertical?r.z:(direction<0?b.z+b.d:b.z);
    r.approach=vertical?[parent.x,r.z]:[r.x,parent.z];
-   r.arrival=[r.doorX+Math.sin(r.angle)*Math.min(1.4,(vertical?r.w:r.d)*.22),r.doorZ+Math.cos(r.angle)*Math.min(1.4,(vertical?r.w:r.d)*.22)];
+   // The Prism gallery has a dedicated sightline along its whole central aisle.
+   const depth=vertical?r.w:r.d;
+   if(f.id===1&&level===11&&r.name==='Observation gallery')r.panoramic=true;
+   const stop=r.panoramic?depth-2.4:Math.min(1.4,depth*.22);
+   r.arrival=[r.doorX+Math.sin(r.angle)*stop,r.doorZ+Math.cos(r.angle)*stop];
    r.localWidth=vertical?r.d:r.w;r.localDepth=vertical?r.w:r.d;r.doorWidth=Math.min(1.8,r.localWidth*.35);r.parent=parent.id;rooms[n]=r;return;
   }
   const vertical=n.axis==='V',length=vertical?b.w:b.d,available=length-corridor;

@@ -123,7 +123,9 @@ export function createInteriorPipeline(scene,camera,quality='balanced'){
 // The surrounding campus is drawn once per floor, using its exterior coordinates.
 export function createExteriorBackdrop(scene,layout,level,{CreateCylinder,StandardMaterial,DynamicTexture,Color3,Mesh},facility,{quality='balanced',solarMode='day'}={}){
  const ground=-level*4.2,top=60,bottom=ground-40,radius=Math.max(layout.w,layout.d)*.5+55;
- const width=quality==='high'?3072:2048,height=quality==='high'?768:512;
+ const panoramic=layout.rooms.some(room=>room.panoramic);
+ const width=Math.min(scene.getEngine().getCaps().maxTextureSize,panoramic?4096:quality==='high'?3072:2048);
+ const height=width/(panoramic?2:4);
  const tex=new DynamicTexture('exterior view',{width,height},scene,true);
  paintWindowVista(tex.getContext(),width,height,{facility,top,bottom,ground,radius,solarMode});tex.update();tex.wrapU=1;
  const m=new StandardMaterial('exterior view',scene);// StandardMaterial adds (not multiplies) emissive texture and diffuse under disableLighting.

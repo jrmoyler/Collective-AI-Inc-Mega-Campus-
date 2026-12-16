@@ -6,9 +6,29 @@ The September 16 package controls the current 35-facility register in `data/camp
 
 Select any facility in the scene or searchable directory, then choose **Explore inside**. All 74 proposed floors expose the six scheduled program zones, with guided room stops and keyboard/touch walking. Furnishings are interpreted, not surveyed interiors. The two unresolved facility areas remain identified as assumptions.
 
-Three.js renders the exterior; Babylon.js loads on demand for interiors; Anime.js drives camera and tour transitions. Blender 4.5.3 authored `public/models/synergy-node.glb`; reproduce it with `blender -b --python scripts/blender_reference_node.py`. No reference artwork is used as world geometry or billboards.
+## Explore and share
 
-Validation: `npm test` and `npm run build`. `scripts/export_reference_scene.mjs` exports a geometry-only review scene for Blender and verifies finite coordinates. Browser interaction, exact visual likeness, and physical mobile performance must be verified separately; see `evidence/VALIDATION.md`.
+Search for a facility number, a floor, or a room. Try `Prism observation gallery` or `CF-03 B2`. Choose a destination, then open the floor plan or enter the building. The address bar tracks the destination, so copying the link shares the current stop. For example, `/?facility=CF-01&floor=12&room=2&inside=1` opens the Prism observation gallery. Room and floor numbers start at one.
+
+The exterior uses Three.js. Entering a building loads Babylon.js alongside a losslessly packed character asset. The production build generates that binary from the tracked mesh data. Both fonts ship locally with their licenses. On browsers without WebGL the directory, map and floor plans stay available.
+
+## Rebuild the Blender assets
+
+Blender 5.3.1 generated both live GLBs. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
+
+```sh
+BLENDER=blender-5.3.1
+"$BLENDER" --version
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_reference_node.py
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_street_furniture.py
+node --test tests/synergy-node.test.js tests/street-furniture.test.js
+```
+
+## Validation
+
+Use Node 24 and run `npm ci` followed by `npm run build`. The build runs the Node test suite and bundles the viewer. For browser checks, install Chromium with `npx playwright-core install chromium` or set `CHROMIUM_PATH` to an existing executable. Run `npm run test:browser` after the build. This starts a local production preview, exercises the no-WebGL fallback and runs a touch-sized WebGL tour through a floor change and return.
+
+Optional checks include `node scripts/check-campus-shaders.mjs` with Python and Mesa EGL, and `node scripts/check-interior-budget.mjs` for floor geometry and arrivals. Software browser checks cannot establish physical mobile frame rates or exact reference agreement.
 
 ---
 

@@ -5,6 +5,7 @@ import {InteriorKit,furnishRoom,planter,server,robot} from './interior-kit.js';
 import {galleryBays,galleryFrontages,mountArrivalBoards,gallerySchedule,programWall,roomThreshold,sideWindow,signMount} from './interior-gallery.js';
 import {roomIdentity,furnishRoomIdentity} from './room-identity.js';
 import {slidingDoor,ceilingReveal,rearCove,slatWall} from './interior-joinery.js';
+import {furnishObservatory} from './interior-observatory.js';
 import {populateLargeRoom} from './interior-population.js';
 // Bake oriented room vertices: Babylon and offline glTF consume the same buffers.
 function place(group,r){
@@ -46,9 +47,10 @@ export function createInteriorGeometry(f,level=0){
   const glazed=exterior&&acceptsDaylight;
   let daylightDirection=glazed?[-Math.sin(source.angle),-Math.cos(source.angle)]:null;
   if(glazed){
-   k.box('perimeter sill','stone',0,.32,r.d,r.w,.64,.16,.01);
-   k.box('clear exterior glazing','glass',0,(r.height+.64)/2,r.d,r.w,r.height-.64,.016,0);
-   for(let x=-r.w/2+.1;x<r.w/2;x+=1.8)k.box('window mullion','graphite',x,r.height/2,r.d,.065,r.height,.14,.005);
+   const sill=r.panoramic?.18:.64;
+   k.box('perimeter sill','stone',0,sill/2,r.d,r.w,sill,.16,.01);
+   k.box('clear exterior glazing','glass',0,(r.height+sill)/2,r.d,r.w,r.height-sill,.016,0);
+   if(!r.panoramic)for(let x=-r.w/2+.1;x<r.w/2;x+=1.8)k.box('window mullion','graphite',x,r.height/2,r.d,.065,r.height,.14,.005);
    k.box('window head','graphite',0,r.height-.08,r.d,r.w,.16,.20,.01);
   }else k.box('enclosed rear partition',/LED volume|Soundstage|Audio booths|Motion capture|Podcast/i.test(r.name)?'rubber':'plaster',0,r.height/2,r.d,r.w,r.height,.14,0);
   const profile=r.fitout,h=r.height;
@@ -90,7 +92,7 @@ export function createInteriorGeometry(f,level=0){
   }
   const mount=signMount(source);
   k.box('room identification plaque','graphite',mount.x,mount.y,-.169,mount.width+.035,mount.width/3.2+.035,.058,0);
-  k.box('access reader','graphite',dr+.14,1.28,edge-side*.11,.085,.15,.03,.012);k.box('reader light','blue',dr+.14,1.3,edge-side*.131,.046,.055,.007,.002);
+  k.box('access reader','graphite',dr+.14,1.28,edge-side*.147,.085,.15,.03,.012);k.box('reader light','blue',dr+.14,1.3,edge-side*.164,.046,.055,.007,.002);
   k.box('room skirting','graphite',r.x,.075,r.z+side*(r.d/2-.07),r.w-.2,.15,.03,.004);
   for(const x of [left+.14,right-.14])k.box('partition skirting','graphite',x,.075,r.z,.025,.15,r.d,.003);
   programWall(k,r,identity,gallery);
@@ -127,7 +129,7 @@ export function createInteriorGeometry(f,level=0){
   }
   // Timber belongs to the solid room partition, never suspended in exterior glass.
   const panelW=Math.max(.7,Math.min(1.4,r.d/6));
-  if(!profile.technical)for(let pz=r.z-r.d/2+panelW*.85;pz<r.z+r.d/2-panelW*.5;pz+=panelW*1.45){
+  if(!profile.technical&&!r.panoramic)for(let pz=r.z-r.d/2+panelW*.85;pz<r.z+r.d/2-panelW*.5;pz+=panelW*1.45){
    k.box('feature wall panel',identity.accent,right-.075,1.85,pz,.035,2.05,panelW,.01);
    k.box('panel material reveal',identity.metal,right-.10,1.85,pz,.018,.012,panelW*.82,.003);
   }
@@ -135,17 +137,30 @@ export function createInteriorGeometry(f,level=0){
   const wall=r.z+side*(r.d/2-.14);
   for(const dx of [-.25,.25]){
    const xx=r.x+dx*r.w;
-   k.box('duplex outlet plate','porcelain',xx,.35,wall,.09,.13,.014,.004);
-   for(const dy of [-.025,.025])k.box('socket aperture','graphite',xx,.35+dy,wall-side*.009,.025,.014,.006,.001);
+   if(!r.panoramic)k.box('duplex outlet plate','porcelain',xx,.35,wall,.09,.13,.014,.004);
+   if(!r.panoramic)for(const dy of [-.025,.025])k.box('socket aperture','graphite',xx,.35+dy,wall-side*.009,.025,.014,.006,.001);
    k.box('supply diffuser frame','porcelain',xx,h-0.065,r.z,.58,.055,.58,.008);
    for(let q=0;q<5;q++)k.box('supply diffuser louver','graphite',xx-.2+q*.10,h-0.098,r.z,.015,.012,.42,.002);
   }
   k.cylinder('smoke detector','porcelain',r.x,h-0.1,r.z,.065,.045);
   k.cylinder('sprinkler escutcheon','steel',r.x+.75,h-0.085,r.z,.042,.025);
   k.cylinder('sprinkler head','brass',r.x+.75,h-0.125,r.z,.014,.07);
-  k.box('room thermostat','porcelain',dr+.28,1.42,edge+side*.12,.085,.11,.026,.008);
-  k.box('thermostat display','display',dr+.28,1.44,edge+side*.139,.057,.035,.004,.001);
-  const furniture=new InteriorKit(`room-${i+1}: ${r.name}`);const kind=furnishRoom(furniture,r);const authored=furnishRoomIdentity(furniture,r,i);populateHall(furniture,r,kind);populateLargeRoom(furniture,r,kind);if(!profile.technical&&r.w>7&&r.d>6){if(authored.seed&1)planter(furniture,r.x-r.w*.34,r.z-side*r.d*.31,.36);if(authored.seed&2)planter(furniture,r.x+r.w*.34,r.z-side*r.d*.31,.36);}const occupants=new InteriorKit(`occupants room ${i+1}`),occupiedSeats=furnishOccupants(occupants,furniture,r,authored);const people=occupants.finish(false);people.userData.occupiedSeats=occupiedSeats;people.userData.identityKey=authored.key;place(people,source);root.add(people);const room=furniture.finish(true);room.userData.kind=kind;room.userData.fitout=profile;room.userData.identityKey=authored.key;room.userData.geometrySignature=authored.geometrySignature;place(room,source);root.add(room);
+  // Keep controls accessible when the sliding leaf is parked at the right jamb.
+  // A fixed backing also supports the controls on glazed corridor fronts.
+  k.box('thermostat backing','graphite',dl-.28,1.42,edge+side*.054,.098,.125,.108,.002);
+  k.box('room thermostat','porcelain',dl-.28,1.42,edge+side*.12,.085,.11,.026,.008);
+  k.box('thermostat display','display',dl-.28,1.44,edge+side*.135,.057,.035,.004,.001);
+  const furniture=new InteriorKit(`room-${i+1}: ${r.name}`);
+  let kind,authored;
+  if(r.panoramic){
+   furnishObservatory(furniture,r);
+   kind='observatory';authored=identity;
+  }else{
+   kind=furnishRoom(furniture,r);authored=furnishRoomIdentity(furniture,r,i);
+   populateHall(furniture,r,kind);populateLargeRoom(furniture,r,kind);
+  }
+  if(!profile.technical&&r.w>7&&r.d>6){if(authored.seed&1)planter(furniture,r.x-r.w*.34,r.z-side*r.d*.31,.36);if(authored.seed&2)planter(furniture,r.x+r.w*.34,r.z-side*r.d*.31,.36);}
+  const occupants=new InteriorKit(`occupants room ${i+1}`),occupiedSeats=furnishOccupants(occupants,furniture,r,authored);const people=occupants.finish(false);people.userData.occupiedSeats=occupiedSeats;people.userData.identityKey=authored.key;place(people,source);root.add(people);const room=furniture.finish(true);room.userData.kind=kind;room.userData.fitout=profile;room.userData.identityKey=authored.key;room.userData.geometrySignature=authored.geometrySignature;place(room,source);root.add(room);
   const shell=k.finish(true);shell.userData.identityKey=identity.key;shell.userData.daylight=!!daylightDirection;shell.userData.daylightDirection=daylightDirection;place(shell,source);root.add(shell);
  }
  const k=new InteriorKit('architecture circulation');

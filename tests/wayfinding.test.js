@@ -24,3 +24,30 @@ test('facility-only searches show a single arrival and honor the district filter
   assert.equal(search('CF-01',2).length,0);
   assert.equal(search('no such room').length,0);
 });
+
+import {FACILITIES,DISTRICTS} from '../viewer/campus/data.js';
+import {parseDeepLink,serializeDeepLink} from '../viewer/campus/experience-deeplink.js';
+
+test('every scheduled room can be selected and shared unambiguously',()=>{
+  let checked=0;
+  for(const facility of FACILITIES)facility.program.forEach((schedule,floor)=>{
+    schedule.split(';').forEach((name,room)=>{
+      const query=`${facility.key} ${levelCode(facility,floor)} ${name}`;
+      const matches=findDestinations(FACILITIES,DISTRICTS,query,0);
+      assert.ok(matches.some(m=>m.room===room&&m.facility===facility&&m.floor===floor),query);
+      const link=serializeDeepLink('',FACILITIES,{facility:facility.id,floor,room,inside:true});
+      assert.equal(parseDeepLink(link,FACILITIES).room,room);
+      checked++;
+    });
+  });
+  assert.equal(checked,444);
+});
+
+test('numbers and levels match whole destinations, and room terms cannot span unrelated zones',()=>{
+  assert.deepEqual(search('1').map(m=>m.facility.id),[1]);
+  assert.deepEqual(search('cf 1 l1').map(m=>m.floor),[0]);
+  assert.deepEqual(search('Prism L12').map(m=>m.floor),[11]);
+  assert.deepEqual(search('CF1 L01 suites intake'),[]);
+  assert.equal(parseDeepLink('?facility=CF-01&room=7',FACILITIES).room,undefined);
+  assert.equal(serializeDeepLink('?room=5',FACILITIES,{}),'');
+});

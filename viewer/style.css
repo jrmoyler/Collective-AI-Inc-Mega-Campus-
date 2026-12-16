@@ -222,3 +222,98 @@ body.hovering-facility #app canvas { cursor: pointer; }
   #interior-minimap, #rooms p.room-detail { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #interior:not([hidden]) { animation: none; } }
+
+/* Local variable fonts, shared across the atlas and both renderer shells. */
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+:root { font-family: 'Space Grotesk', Arial, sans-serif; --mono: 'JetBrains Mono', monospace; }
+header { justify-content: flex-start; padding-block: max(10px, env(safe-area-inset-top)) 10px; gap: 10px; }
+header button { font-size: 14px; }
+.brand { margin-right: auto; }
+.brand small { margin-top: 2px; }
+.brand .mark {
+  background: var(--gold); width: 35px; height: 32px;
+  clip-path: polygon(50% 0,100% 100%,0 100%,37% 26%,43% 39%,20% 87%,80% 87%,50% 27%,32% 65%,55% 65%,61% 78%,12% 78%);
+}
+.head-stats { margin-right: auto; }
+#directory-toggle[aria-expanded=true], #layers-toggle[aria-expanded=true] { background: #213449; border-color: var(--gold); }
+#toolbar { border-radius: 6px; box-shadow: 0 6px 20px #050a1859; }
+#toolbar button { font-weight: 500; }
+#toolbar .active { background: #113338; }
+#hint { color: white; text-shadow: 0 1px 3px #000, 0 0 6px #000; font-size: 12px; font-weight: 600; }
+#status { background: var(--panel); top: 76px; z-index: 3; text-align: center; }
+#scene-caption, #welcome { z-index: 4; border-radius: 5px; text-shadow: none; background: var(--panel); }
+#scene-caption { max-width: 360px; bottom: 108px; left: 24px; padding: 16px 20px; }
+#scene-caption h1, #welcome h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; margin: 9px 0; }
+#welcome { top: auto; bottom: 108px; width: 362px; padding: 20px; }
+#welcome p, #scene-caption p { font-size: 14px; color: #c8d2df; line-height: 1.5; margin: 0; }
+.welcome-actions { margin-top: 16px; grid-template-columns: 1.15fr 1fr; }
+.welcome-actions button { padding-inline: 6px; font-size: 14px; }
+body:has(#welcome:not([hidden])) :is(#scene-caption,#markers,#hover-label) { visibility: hidden; }
+#directory, #detail { border-radius: 6px; }
+.destination-room { display: block; color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.destination-room select { margin-bottom: 6px; text-overflow: ellipsis; }
+#detail .facts { padding: 12px 0; }
+#detail .facts small { font-size: 9px; }
+#detail > button { justify-content: center; font-size: 14px; }
+#directory input[type=search] { font-size: 16px; }
+#layers { max-height: calc(100dvh - 190px); overflow-y: auto; }
+#layers label { min-height: 44px; margin-top: 4px; }
+#layers input[type=checkbox] { width: 18px; height: 18px; }
+#layers select { width: 126px; }
+#rooms-toggle[aria-expanded=false] span { transform: rotate(180deg); }
+.marker { font: 600 11px var(--mono); background: #091427; color: #e4fffb; border-color: #7cd6c7; }
+#retry-graphics { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); color: var(--gold); }
+#map-fallback { bottom: 66px; top: 76px; }
+body:has(#map-fallback) #status { display: none; }
+@media(max-width:940px) {
+  .head-stats { display: none; }
+  #toolbar button { padding-inline: 8px; }
+}
+@media(max-width:760px) {
+  .brand .mark { width: 26px; height: 24px; }
+  header { gap: 6px; }
+  .brand small { letter-spacing: 1px; }
+  #welcome, #scene-caption { left: 12px; right: 12px; width: auto; max-width: 362px; bottom: calc(142px + env(safe-area-inset-bottom)); padding: 14px; }
+  #welcome p, #scene-caption p { font-size: 13px; }
+  #welcome .eyebrow { font-size: 9px; letter-spacing: 1.5px; }
+  #welcome .welcome-actions button { font-size: 13px; }
+  #hint { font-size: 10px; }
+  #toolbar button { padding-inline: 0; }
+  #layers { max-height: 55dvh; }
+  #status { width: max-content; max-width: 92vw; }
+  .interior-top { grid-template-columns: auto 1fr auto; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 10px 8px; }
+  .interior-top > div { grid-column: 2 / -1; }
+  .interior-top h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .interior-top .interior-plan-btn { display: block; margin: 0; }
+  .interior-top .quality-control { grid-column: auto; justify-self: center; }
+  .interior-top label { font-size: 0; gap: 0; }
+  .interior-top select { padding: 6px; }
+}
+@media(max-width:370px) {
+  .brand { font-size: 10px; letter-spacing: .5px; }
+  #atlas-open, #directory-toggle { padding-inline: 5px; font-size: 11px; }
+  #toolbar button { font-size: 10px; }
+}
+@media(max-height:540px) and (max-width:950px) {
+  #welcome, #tour-caption { left: 8px; top: 70px; right: auto; bottom: auto; width: min(358px, 76vw); max-height: calc(100dvh - 82px); overflow: auto; padding: 12px; }
+  #toolbar { display: flex; width: auto; bottom: 5px; flex-wrap: nowrap; max-width: 100vw; overflow-x: auto; justify-content: flex-start; }
+  #toolbar button { padding-inline: 6px; }
+  body:has(#welcome:not([hidden]),#tour-caption:not([hidden])) #toolbar { visibility: hidden; }
+  #layers { max-height: none; top: 70px; bottom: 64px; }
+  .interior-top { display: flex; flex-wrap: nowrap; }
+}
+@media(min-width:761px) {
+  .interior-top .quality-control select { width: 116px; }
+  #rooms { max-height: calc(100dvh - 185px); }
+}

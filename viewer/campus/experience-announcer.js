@@ -27,7 +27,7 @@ export const ONBOARDING_KEY = 'campus-welcome-v1';
 export function shouldShowOnboarding({ storage, search = '', automated = false } = {}) {
   const params = new URLSearchParams(search);
   if (params.has('welcome')) return true;
-  if (automated || params.has('facility') || params.has('debug') || params.get('qa') === '1') return false;
+  if (automated || params.has('facility') || params.has('view') || params.has('tour') || params.has('debug') || params.get('qa') === '1') return false;
   try { return storage?.getItem(ONBOARDING_KEY) !== 'seen'; } catch { return false; }
 }
 

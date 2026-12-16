@@ -24,24 +24,37 @@ function derive(kind,name,albedo,compute){
  if(!derived.has(key))derived.set(key,compute(albedo.getContext().getImageData(0,0,size,size).data,size));
  return derived.get(key);
 }
-function mapTexture(scene,label,albedo,length,expand){
+function mapTexture(scene,label,albedo,expand){
  const size=albedo.getSize().width,tex=new DynamicTexture(label,{width:size,height:size},scene,true),ctx=tex.getContext(),image=ctx.createImageData(size,size);
- for(let i=0,j=0;j<length;i++,j+=4)expand(image.data,j,i);ctx.putImageData(image,0,0);tex.update();tex.gammaSpace=false;
+ // Expand each source texel once, irrespective of its channel count.
+ for(let i=0,j=0;j<image.data.length;i++,j+=4)expand(image.data,j,i);
+ ctx.putImageData(image,0,0);tex.update();tex.gammaSpace=false;
  tex.wrapU=tex.wrapV=Texture.WRAP_ADDRESSMODE;tex.uScale=albedo.uScale;tex.vScale=albedo.vScale;tex.anisotropicFilteringLevel=albedo.anisotropicFilteringLevel;return tex;
 }
 function finishNormal(scene,name,albedo){
  const pixels=derive('normal',name,albedo,(source,size)=>{
   const out=new Uint8ClampedArray(size*size*2);
-  const height=(x,y)=>{const i=(((y+size)%size)*size+(x+size)%size)*4;return (source[i]+source[i+1]+source[i+2])/765;};
+  // Three rolling rows preserve seamless wrapping while bounding scratch
+  // space to 24 KiB even on the 1024-pixel high-detail finishes.
+  function row(y,values=new Float64Array(size)){
+   for(let x=0,i=y*size*4;x<size;x++,i+=4)values[x]=(source[i]+source[i+1]+source[i+2])/765;
+   return values;
+  }
+  let above=row(size-1),current=row(0),below=new Float64Array(size);
   const strength=(RELIEF[name]||.7)*size/384;
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-   const dx=(height(x-1,y)-height(x+1,y))*strength,dy=(height(x,y-1)-height(x,y+1))*strength;
-   const length=Math.hypot(dx,dy,1),i=(y*size+x)*2;
-   out[i]=(dx/length*.5+.5)*255;out[i+1]=(dy/length*.5+.5)*255;
+  for(let y=0;y<size;y++){
+   row((y+1)%size,below);
+   for(let x=0;x<size;x++){
+    const left=x?x-1:size-1,right=x<size-1?x+1:0;
+    const dx=(current[left]-current[right])*strength,dy=(above[x]-below[x])*strength;
+    const length=Math.sqrt(dx*dx+dy*dy+1),i=(y*size+x)*2;
+    out[i]=(dx/length*.5+.5)*255;out[i+1]=(dy/length*.5+.5)*255;
+   }
+   const reuse=above;above=current;current=below;below=reuse;
   }
   return out;
  });
- return mapTexture(scene,name+'-micro-normal',albedo,pixels.length*2,(rgba,j,i)=>{const x=pixels[i*2]/127.5-1,y=pixels[i*2+1]/127.5-1;rgba[j]=pixels[i*2];rgba[j+1]=pixels[i*2+1];rgba[j+2]=(Math.sqrt(Math.max(0,1-x*x-y*y))*.5+.5)*255;rgba[j+3]=255;});
+ return mapTexture(scene,name+'-micro-normal',albedo,(rgba,j,i)=>{const x=pixels[i*2]/127.5-1,y=pixels[i*2+1]/127.5-1;rgba[j]=pixels[i*2];rgba[j+1]=pixels[i*2+1];rgba[j+2]=(Math.sqrt(Math.max(0,1-x*x-y*y))*.5+.5)*255;rgba[j+3]=255;});
 }
 // Roughness breakup: darker grain, grout and pores read slightly rougher, so specular
 // highlights break across a floor the way real honed stone and lacquered timber do.
@@ -52,7 +65,7 @@ function finishRoughness(scene,name,albedo,spread){
   for(let i=0;i<source.length;i+=4){const l=(source[i]+source[i+1]+source[i+2])/765;out[i/4]=Math.max(0,Math.min(1,.8+(mean-l)*spread))*255;}
   return out;
  });
- return mapTexture(scene,name+'-roughness',albedo,pixels.length*4,(rgba,j,i)=>{rgba[j]=255;rgba[j+1]=pixels[i];rgba[j+2]=255;rgba[j+3]=255;});
+ return mapTexture(scene,name+'-roughness',albedo,(rgba,j,i)=>{rgba[j]=255;rgba[j+1]=pixels[i];rgba[j+2]=255;rgba[j+3]=255;});
 }
 const BREAKUP={plank:1.6,floorStone:2.2,terrazzo:1.4,stone:1.4,slate:1.2,oak:1.2,walnut:1.2,porcelain:.8,leather:1,graphite:.8,steel:.8,brass:.8};
 function contactTexture(scene){
