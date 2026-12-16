@@ -16,6 +16,8 @@ try{
  page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
  page.on('response',r=>{if(r.status()>=400)errors.push(r.url());});
  page.on('console',m=>{if(m.type()==='error'||/detail unavailable|could not load|Neighborhood assets/.test(m.text()))errors.push(m.text());});
+ let housingRequests=0;
+ page.on('request',r=>{if(r.url().endsWith('/models/terra-axis.glb'))housingRequests++;});
  const click=key=>page.locator('#'+key).click();
  const choose=(key,id)=>page.locator('#'+key).selectOption(id);
  const snapshot=()=>page.evaluate(()=>window.__campus.operations.snapshot());
@@ -33,9 +35,17 @@ try{
  await page.locator('#loading').waitFor({state:'hidden'});
  await page.waitForFunction(()=>document.getElementById('field-note').textContent.includes('Four proposed'));
  await page.waitForFunction(()=>window.__campus.scene.getObjectByName('USGS ground surface · USDA NAIP land cover')?.material.map);
+ await page.waitForFunction(()=>window.__campus.scene.getObjectByName('Extrapolated terrain rim')?.material.map);
  await inspect('neighborhood');
+ const villageVisible=()=>page.evaluate(()=>{
+  const scene=window.__campus.scene;
+  const village=scene.getObjectByName('CF-17-village');
+  const fallback=scene.getObjectByName('CF-17-court-placeholder');
+  return [village?.children.length,village?.visible,fallback?.visible];
+ });
+ assert.deepEqual(await villageVisible(),[5,false,true]);
  assert.ok((await snapshot()).energy.homes.feederKW<0);
- for(const id of ['0','city','market','2','3']){
+ for(const id of ['0','city','market','rose','library','arts','2','3']){
   await choose('town-stop',id);await inspect('town-'+id);
  }
  await click('power-ev'); await click('power-clouds');await click('power-next');
@@ -54,6 +64,9 @@ try{
  if(process.env.CAMPUS_ALL_STOPS)for(const id of await page.locator('#grid-stop option').evaluateAll(os=>os.map(o=>o.value))){
   await choose('grid-stop',id);await inspect('plant-'+id);
  }
+ await choose('grid-stop','yard');await inspect('terra-axis');
+ assert.deepEqual(await villageVisible(),[5,true,false]);
+ assert.equal(housingRequests,1,'The yard and district should reuse the same model request.');
  await click('fleet');
  for(const id of ['shuttle','freight','rover']){
   await choose('vehicle-class',id);await inspect('fleet-'+id);
@@ -66,6 +79,7 @@ try{
  await click('android');await inspect('walker');
  await page.setViewportSize({width:390,height:844});
  await click('new-albany');await choose('town-stop','1');await inspect('phone-home');
+ assert.deepEqual(await villageVisible(),[5,false,true]);
  await click('grid');await choose('grid-stop','solar');await inspect('phone-solar');
  await click('field-close');assert.ok(await page.locator('#toolbar').isVisible());
  assert.ok(await page.evaluate(()=>Math.abs(window.__campus.camera.position.x)<2000));

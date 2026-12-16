@@ -56,7 +56,7 @@ function rail(b,x,y,z,w,d){for(const s of [-1,1]){b.box('glazing',x,y+.6,z+s*d/2
 
 // Local luminous finishes. Their emission follows the shared warm luminaire level,
 // so dusk shows occupied warm floors and daylight leaves them as plain finishes.
-const litFloor=new T.MeshStandardMaterial({name:'CF25-35 lit interior floor',color:0xb99d78,roughness:.58,metalness:0,emissive:0xffb46a,emissiveIntensity:0});
+const litFloor=new T.MeshStandardMaterial({name:'CF25-35 lit interior floor',color:0x887663,roughness:.58,metalness:0,emissive:0xffb46a,emissiveIntensity:0});
 const litCeiling=new T.MeshStandardMaterial({name:'CF25-35 luminous ceiling',color:0xf2e4cc,roughness:.8,metalness:0,emissive:0xffd29a,emissiveIntensity:0});
 const amberTrim=new T.MeshStandardMaterial({name:'CF25-35 amber edge light',color:0xd7a552,roughness:.3,metalness:.55,emissive:0xffa13c,emissiveIntensity:0});
 // Graphite cladding and roof membrane: the shared 'dark' finish reads as a black void in
@@ -64,11 +64,13 @@ const amberTrim=new T.MeshStandardMaterial({name:'CF25-35 amber edge light',colo
 const graphite=new T.MeshStandardMaterial({name:'CF25-35 graphite cladding',color:0x4d555e,roughness:.46,metalness:.38,envMapIntensity:.9});
 // Cladding panels stand proud of the masonry they clip to, but sit behind the steel and dark metal trim.
 setDepthRank(graphite,DEPTH_RANK.graphite);
+// Match the shared warm light strips at intersections with parapet cladding.
+setDepthRank(amberTrim,DEPTH_RANK.emissive);
 // Weathered field stone (CF-33/34 frames read grey-beige, not white limestone).
 const fieldStone=materials.stone.clone();fieldStone.name='CF25-35 field stone';fieldStone.color.set(0xb0a797);
 const roofDeck=new T.MeshStandardMaterial({name:'CF25-35 roof membrane',color:0x5d636a,roughness:.86,metalness:.05});
 const LIT=new Set([litFloor,litCeiling,amberTrim]);occupancyVariance(litFloor);occupancyVariance(litCeiling);
-function syncLuminaires(){const k=Math.max(0,Math.min(1.4,materials.warm.emissiveIntensity/1.5));litFloor.emissiveIntensity=.26*k;litCeiling.emissiveIntensity=.95*k;amberTrim.emissiveIntensity=1.25*k;}
+function syncLuminaires(){const k=Math.max(0,Math.min(1.4,materials.warm.emissiveIntensity/1.5));litFloor.emissiveIntensity=.085*k;litCeiling.emissiveIntensity=.31*k;amberTrim.emissiveIntensity=1.25*k;}
 syncLuminaires();
 
 // Outward-facing segment records for a local footprint polyline.
@@ -97,7 +99,18 @@ function wing(b,x,z,w,d,h,levels=2,{skin=graphite,base=0,r=1.6,roof=true,planted
     // Intermediate storeys are set-back gallery slabs, visible behind the glass.
     if(s>0)plate(b,'stone',x,ys-.16,z,w-.7,d-.7,.3,Math.max(.3,r-.35));
     flat(b,litFloor,x,(s?ys+.14:y+.36)+.03,z,w-1.8,d-1.8,ir);
-    flat(b,litCeiling,x,(s<n-1?ys+sh-.16:y+fh)-.05,z,w-1.8,d-1.8,ir,true);
+    // Set the light well behind a dark soffit. The open greenhouse roof
+    // stays transparent rather than acquiring an opaque illuminated lid.
+    if(roof||s<n-1||k<levels-1){
+     const cy=(s<n-1?ys+sh-.16:y+fh)-.05;
+     flat(b,litCeiling,x,cy,z,w-3.2,d-3.2,Math.max(.2,r-1.6),true);
+     if(w>10&&d>10){
+      for(const side of [-1,1]){
+       b.box(graphite,x,cy-.10,z+side*(d/2-1.2),w-2*r,.19,.90);
+       b.box(amberTrim,x,cy-.23,z+side*(d/2-1.1),w-2*r-.15,.07,.12);
+      }
+     }
+    }
    }
   }
   for(const e of E){
@@ -135,8 +148,20 @@ function wing(b,x,z,w,d,h,levels=2,{skin=graphite,base=0,r=1.6,roof=true,planted
   }
   roofCoping(b,perimeter.slice(0,-1).map(p=>[x+p.x,z+p.y]),cap,{center:[x,z],skin});
   if(planted){
-   plate(b,'grass',x,top+.45,z,w-2,d-2,.12,r);plate(b,'path',x,top+.52,z,w*.14,d-4,.1,.3);
-   for(const side of [-1,1]){plate(b,'stone',x,top+.58,z+side*d*.36,w*.68,d*.13,.24,1);plate(b,'leaf',x,top+.83,z+side*d*.36,w*.68-.3,d*.13-.3,.09,.8);for(let q=-w*.31;q<=w*.31;q+=2.1)(b.roofPlanting ||= []).push({x:x+q,y:top+.92,z:z+side*d*.36+((q*7)%3-1)*.5,scale:1.7+(Math.abs(q*13)%5)*.22});}
+   // Slim planting margins leave a graphite service deck and jointed
+   // circulation strips. Keep tree stems inside the actual planting beds.
+   for(const side of [-1,1]){
+    const bedZ=z+side*d*.36,bedD=Math.min(3.9,d*.13);
+    plate(b,'stone',x,top+.4,bedZ,w*.68,bedD,.42,.6);
+    plate(b,'leaf',x,top+.83,bedZ,w*.68-.3,bedD-.3,.09,.46);
+    for(let q=-w*.31;q<=w*.31;q+=2.1){
+     const jitter=Math.sin(q*7)*Math.min(.6,bedD*.26);
+     (b.roofPlanting ||= []).push({x:x+q,y:top+.92,z:bedZ+jitter,scale:1.7+(Math.abs(q*13)%5)*.22});
+    }
+    const inset=x+side*w*.383;
+    b.box(graphite,inset,top+.46,z,w*.064,.12,d*.58);
+    for(let j=-3;j<=3;j++)b.box('steel',inset,top+.54,z+j*d*.08,w*.062,.045,.065);
+   }
   }
  }
  b.wingRecords??=[];b.wingRecords.push({x,z,w,d,h,base,top:base+h+.4+(roof?parapet:0)});
@@ -358,14 +383,22 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   }
   b.box('gold',0,h*.84,hz-hd*.21,w*.60,1,1.4);
   b.box('dark',-w*.085,h*.84+.69,hz-hd*.21,3,.65,2.1);
-  plate(b,'glazing',0,h+.25,hz,w*.62,hd*.72,.08,.5);
+  flat(b,'glazing',0,h+.29,hz,w*.62,hd*.72,.5);
   for(let j=-3;j<=3;j++)b.box('steel',0,h+.41,hz+j*hd*.115,w*.62,.16,.12);
+  // Open truss purlins span the glazed high bay, with a segmented ridge.
+  for(const side of [-1,1])for(let i=-3;i<3;i++){
+   const x=side*w*.14,z=hz+i*hd*.115;
+   b.box('steel',x,h+.48,z+hd*.0575,.20,.21,hd*.115);
+   line(b,'steel',[[x,h+.39,z],[x,h-.84,z+hd*.0575],[x,h+.39,z+hd*.115]],.065);
+   b.box('steel',x,h-.84,z+hd*.0575,.11,.12,hd*.115);
+  }
   // Front: tall nameplate/visitor block (left) and lower stepped engineering labs (right).
   wing(b,-w*.245,d*.34,w*.47,d*.27,h,2,{r:.8,fins:true,piers:4});
   wing(b,w*.25,d*.34,w*.46,d*.27,h*.55,2,{r:.8});
   b.box(graphite,-w*.245,h*.72,d*.475+.62,w*.44,h*.38,.5);b.pane(amberTrim,-w*.245,h*.53+.05,d*.475+.9,w*.44,.08);
   b.signAnchor={text:'CF-26',width:w*.30,height:w*.30*.1875,position:[-w*.27,h*.76,d*.475+.91],yaw:0};
   entrance(b,-w*.26,d*.49,w*.34,6);
+  for(const z of [-d*.36,-d*.18,0])b.box('path',w*.49+8.4,.14,z,15.2,.28,5);
   for(const z of [-d*.36,-d*.18,0]){b.box('dark',w*.49+.75,4,z,.3,8,7.4);for(let k=0;k<11;k++)b.box('steel',w*.49+.92,.6+k*.66,z,.06,.05,6.8);b.box('dark',w*.52+1.3,8.3,z,3,.3,8);b.pane(amberTrim,w*.52+2.83,8.3,z,8,.07,Math.PI/2);}
  }else if(id===27){
   // Matter Works: successive pilot-process terraces inside a heavy graphite frame.
@@ -374,6 +407,11 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   for(const [y,z] of [[.40,d*.37],[.40,d*.12],[h*.5+.40,-d*.28]]){tanks(b,0,y,z,4);desks(b,w*.13,y,z+5,3);}
   for(const z of [-d*.27,d*.07])line(b,'steel',[[-w*.1,4,z],[w*.39,4,z],[w*.39,h*.8,z]],.18);
   solar(b,-w*.32,h+.43,0,w*.2,d*.72);
+  // Pilot hall pipe bridges link each process terrace to the rear riser.
+  for(const side of [-1,1]){
+   const x=w*.437+side*1.3;
+   line(b,'steel',[[x,h*.78,-d*.10],[x,h*.78,d*.10],[x,h*.52,d*.10],[x,h*.52,d*.38],[x,h*.40,d*.38]],.21);
+  }
   // The two open pilot terraces have exposed equipment at the perimeter.
   for(const [y,z] of [[h*.68+.4,d*.10],[h*.36+.4,d*.38]]){
    const x=w*.435;
@@ -394,6 +432,7 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   b.box(graphite,-w*.32,h*.70,d*.475+.55,w*.27,h*.36,.5);b.pane(amberTrim,-w*.32,h*.52,d*.475+.83,w*.27,.07);
   b.signAnchor={text:'CF-27',width:w*.22,height:w*.22*.1875,position:[-w*.32,h*.74,d*.475+.84],yaw:0};
   entrance(b,-w*.25,d*.49,10,5);
+  b.box('path',w*.42,.14,d*.5+8.5,5,.28,17);
   b.box(graphite,w*.44,4.2,d*.52,w*.2,.4,6);b.pane(amberTrim,w*.44,4.0,d*.52+3.02,w*.2,.07);
  }else if(id===28){
   // Water Observatory: inclined graphite blade carrying the nameplate, tall pier,
@@ -448,7 +487,7 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   // the garden edge, behind low stone weirs that descend toward the pool.
   const fallsX=-w*.331,fallsZ=d*.433,fallsY=h*.36+.4;
   const basinW=w*.15;
-  b.box(fieldStone,fallsX,fallsY/2,fallsZ,basinW,fallsY,1.05);
+  b.box(fieldStone,fallsX,(fallsY-.06)/2,fallsZ,basinW,fallsY-.06,1.05);
   b.box('water',fallsX,fallsY*.5+.29,fallsZ+.62,basinW-.8,fallsY-.56,.15);
   for(let i=0;i<=12;i++){
    const x=fallsX+(i/12-.5)*(basinW-.88);
@@ -460,13 +499,13 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   for(const side of [-1,1]){
    const x=fallsX+side*basinW*.49;
    line(b,fieldStone,[[x,fallsY,fallsZ+.34],[x,fallsY*.6,fallsZ+1.3],[x,.58,fallsZ+2.8]],.43);
-   planter(b,x,.23,d*.537,2.2,1.9);
+   planter(b,x,.31,d*.537,2.2,1.9);
   }
   for(let i=0;i<4;i++){
    const z=d*.452+i*1.65,y=(3-i)*.45+.25;
    plate(b,fieldStone,-w*.09,.16,z,w*.287,1.7,y+.09,.22);
    plate(b,'water',-w*.09,y+.27,z,w*.26,1.64,.04,.18);
-   b.box('water',-w*.09,y+.07,z+.84,w*.26,.48,.04);
+   b.box('water',-w*.09,y+.07,z+.905,w*.26,.48,.04);
    for(const s of [-1,1])b.box(fieldStone,-w*.09+s*w*.137,y+.31,z,.47,.28,1.7);
   }
   entrance(b,w*.26,d*.44,8,5);
@@ -476,6 +515,15 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   wing(b,-w*.25,-d*.13,w*.48,d*.72,h,2,{r:4,fins:true,piers:5});wing(b,w*.22,-d*.26,w*.47,d*.47,h*.88,2,{r:2});
   wing(b,w*.23,d*.24,w*.50,d*.42,h*.43,1,{r:1,stories:2});
   drum(b,-w*.06,d*.15,w*.095,h,4,{fin:'copper',finCount:28});annulus(b,roofDeck,-w*.06,h-.3,d*.15,0,w*.095+.6,1.4);ring(b,amberTrim,-w*.06,h-.1,d*.15,w*.095+.64,.06);
+  // Deep dock frames, cold-room seals and sectional door blades.
+  for(let bay=0;bay<3;bay++){
+   const x=w*(.06+bay*.17);
+   for(const side of [-1,1]){
+    b.box(graphite,x+side*w*.063,h*.192,d*.473,.66,h*.35,1.62);
+    b.box('gold',x+side*w*.063,1.10,d*.473+.85,.45,1.38,.14);
+   }
+   for(let row=0;row<11;row++)b.box('steel',x,1.1+row*.76,d*.464,w*.118,.075,.18);
+  }
   // Bronze curved corner continues around the dispatch deck.
   const gallery=[];
   for(let j=0;j<=16;j++){
@@ -486,7 +534,7 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   line(b,amberTrim,lip,.08);
   ribbon(b,'leaf',gallery.map(([x,y,z])=>[x,y+.54,z]),1.9,.46);
   for(let j=0;j<=16;j+=3){const [x,y,z]=gallery[j];roofTree(b,x,y+.77,z,1.35);}
-  for(let i=0;i<3;i++){const x=w*.06+i*w*.17;b.box('dark',x,h*.2,d*.46,w*.13,h*.35,.1);b.box('steel',x,h*.38,d*.52,w*.14,.2,4);b.box('path',x,.4,d*.59,w*.13,.7,d*.17);}
+  for(let i=0;i<3;i++){const x=w*.06+i*w*.17;b.box('dark',x,h*.2,d*.46,w*.13,h*.35,.1);b.box('steel',x,h*.38,d*.52,w*.14,.2,4);b.box('path',x,.14,d*.5+6,w*.13,.28,12);}
   wing(b,w*.22,-d*.26,w*.30,d*.27,3.6,1,{base:h*.88+.4,skin:'steel',roof:false,r:.5});plate(b,'glazing',w*.22,h*.88+4.05,-d*.26,w*.30,d*.27,.06,.5);
   for(let q=0;q<9;q++){
    const x=w*(.1+q*.03);
@@ -541,8 +589,16 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   annulus(b,graphite,-w*.28,h+.4,-d*.04,w*.105,w*.105+1.1,1.0,40);
   ring(b,amberTrim,-w*.28,h+1.2,-d*.04,w*.105+1.13,.06);
   lantern(b,-w*.28,h+1.35,-d*.04,w*.105,2.15,20,'blueGlass','steel');
+  // Deep overhang and trellis shade the collaboration deck, leaving
+  // the circular lantern and entrance sightline unobstructed.
+  const shelterY=h*.58+.4;
+  for(const x of [w*.088,w*.382]){
+   for(const z of [d*.106,d*.334])b.box(graphite,x,shelterY+1.68,z,.22,3.36,.22);
+   b.box(graphite,x,shelterY+3.36,d*.22,.28,.31,d*.26);
+  }
+  for(let j=-6;j<=6;j++)b.box('copper',w*.235,shelterY+3.59,d*(.22+j*.019),w*.31,.17,.35);
   // Collaboration loggia looks into the planted, sheltered entrance court.
-  const deck=h*.58+.38;
+  const deck=h*.58+.46;
   plate(b,graphite,w*.13,deck-.34,d*.38,w*.31,d*.21,.34,2.2);
   rail(b,w*.13,deck,d*.453,w*.29,d*.055);
   benches(b,w*.07,deck,d*.455,4);
@@ -555,6 +611,12 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   // Exchange: open marketplace under a glazed elliptical lattice, a graphite ribbon
   // sweeping from the arrival plaza onto the roof, nameplate facade on the west wing.
   wing(b,-w*.34,-d*.04,w*.30,d*.88,h*.78,2,{r:2,fins:true});wing(b,w*.34,-d*.04,w*.30,d*.88,h*.78,2,{r:2});wing(b,0,-d*.36,w*.41,d*.23,h*.78,2,{r:1});
+  // Market roof planting flanks the central arched glass span.
+  for(const side of [-1,1]){
+   const x=side*w*.34;
+   solar(b,x,h*.78+.43,-d*.19,w*.21,d*.35);
+   for(let i=0;i<3;i++)planter(b,x,h*.78+.4,d*(.1+i*.094),w*.21,2.25);
+  }
   const top=h*.78+1.25,A=w*.21,Hh=h*.15,z0=-d*.30,L=d*.62;
   for(let i=-4;i<=4;i++){const x=i*w*.042,pts=[];for(let j=0;j<=16;j++){const u=j/16;pts.push([x,top+Math.sin(u*Math.PI)*Hh*Math.sqrt(1-(x/A)**2),z0+u*L]);}line(b,'steel',pts,.13);}
   for(let i=0;i<=12;i++){const u=i/12,pts=[];for(let j=-8;j<=8;j++){const x=j*w*.022;pts.push([x,top+Math.sin(u*Math.PI)*Hh*Math.sqrt(Math.max(0,1-(x/A)**2)),z0+u*L]);}line(b,'gold',pts,.08);}
@@ -590,6 +652,8 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   // terraced seminar seating and a tall graphite nameplate tower at the arrival.
   wing(b,-w*.33,-d*.05,w*.31,d*.81,h,2,{r:3,planted:true,fins:true,piers:4,skin:fieldStone});wing(b,w*.31,-d*.23,w*.34,d*.45,h,2,{r:3,planted:true,piers:4,skin:fieldStone});
   wing(b,w*.30,d*.20,w*.37,d*.37,h*.56,1,{r:3,planted:true,stories:3});wing(b,-w*.06,-d*.34,w*.22,d*.22,h,2,{r:2});
+  solar(b,-w*.33,h+.61,-d*.065,w*.225,d*.38);
+  solar(b,w*.31,h+.61,-d*.23,w*.235,d*.205);
   // Wrapped balconies: rounded ribbons proud of the facade at the mid-level slab.
   for(const [x,z,ww,dd,skip] of [[-w*.33,-d*.05,w*.31,d*.81,e=>e.nx>.5],[w*.31,-d*.23,w*.34,d*.45,e=>e.nz>.5||e.nx<-.5]]){
    const y=h/2,E=edges(footprint(ww+3,dd+3,4).getSpacedPoints(Math.ceil((ww+dd)*.5))).filter(e=>!skip(e));
@@ -637,6 +701,8 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   for(let j=0;j<=8;j++)b.box('steel',w*(-.14+j*.0325),lightwell+1.08,d*.25,.12,.16,d*.33);
   tanks(b,-w*.16,.40,d*.23,4);for(let i=0;i<5;i++){b.box('steel',w*.16+i*2.6,.40+2,d*.05,1.8,4,1.5);b.box('dark',w*.16+i*2.6,2.8,d*.05+.8,1.3,1.1,.1);}
   desks(b,w*.08,h*.375+.40,d*.12,6);b.box('dark',w*.39,h*.55,-d*.10,10,5,.14);b.box('cyan',w*.39,h*.55,-d*.10+.11,9.6,4.6,.03);entrance(b,w*.12,d*.48,10,5);
+  // Photovoltaic cells alternate with exposed skylight bays above the demo hall.
+  for(let i=-3;i<=3;i+=2)b.box('solar',-w*.01+i*w*.0325,lightwell+1.075,d*.25,w*.029,.095,d*.312);
   // Broad stone portal and deep, illuminated graphite reveals frame the labs.
   const front=d*.265+1;
   for(const x of [w*.129,w*.47]){
@@ -676,6 +742,15 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   solar(b,w*.10,ph+.62,d*.36,w*.24,d*.15);
   solar(b,-w*.05,ph+.62,-d*.37,w*.27,d*.14);
   for(const x of [-w*.37,w*.37])plate(b,'path',x,ph*(x<0?1:.96)+.52,d*.13,w*.15,d*.18,.1,.4);
+  // Pairs of raised sun screens frame the family roof gardens.
+  for(const side of [-1,1]){
+   const x=side*w*.37,y=ph*(side<0?1:.96)+.62;
+   for(const a of [-1,1]){
+    for(const c of [-1,1])b.box('steel',x+a*w*.066,y+1.42,d*(.13+c*.075),.12,2.84,.12);
+    b.box(graphite,x+a*w*.066,y+2.87,d*.13,.21,.21,d*.17);
+   }
+   for(let j=-6;j<=6;j++)b.box('copper',x,y+3.07,d*(.13+j*.013),w*.146,.21,.38);
+  }
   // Separate rear family arrival court and front therapeutic court, connected
   // through the occupied central spine rather than outdoor gaps in the shell.
   for(const [z,cd] of [[-d*.185,d*.15],[d*.16,d*.16]]){
@@ -697,7 +772,7 @@ export function createFacility25to35(f,{deferDetails=false}={}){
    ribbon(b,'path',pts,2.1,.1);
    for(let i=0;i<5;i++){
     const x=s*w*.30+(i-2)*3;
-    if(Math.abs(x+w*.28)>w*.08)planter(b,x,.25,d*.55+(i%2)*2,2.2,1.6);
+    if(Math.abs(x+w*.28)>w*.08)planter(b,x,.37,d*.55+(i%2)*2,2.2,1.6);
    }
   }
   // Two shade walks straddle the family garden. Leave the arrival axis clear.

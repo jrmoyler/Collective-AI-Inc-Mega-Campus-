@@ -1,6 +1,6 @@
 """Build New Albany's offline 3D survey layer. Run from the project root.
 
-Dependencies: pip install numpy scipy shapely>=2.1 laspy lazrs requests pyproj
+Dependencies: pip install numpy scipy shapely>=2.1 laspy lazrs requests pyproj pillow
 Downloads GIS and point tiles only on rebuild. Cache goes under a specified temp
 directory. See docs/new-albany.md for provenance and reconstruction limits.
 """
@@ -13,6 +13,7 @@ import tempfile
 
 import laspy
 import numpy as np
+from PIL import Image
 import pyproj
 import requests
 import shapely as sh
@@ -54,7 +55,7 @@ def features(layer):
             yield row, geom
 
 
-def lidar():
+def lidar_tiles():
     # Entwine octree in Web Mercator. Collect parent samples as well as leaves.
     bounds = json.loads(download(f'{EPT}/ept.json', 'ept.json').read_text())['bounds']
 
@@ -70,8 +71,16 @@ def lidar():
         data = json.loads(download(f'{EPT}/ept-hierarchy/{key}.json', f'{key}.json').read_text())
         return {k: v for k,v in data.items() if relevant(k)}
 
-    def read(key):
-        file = download(f'{EPT}/ept-data/{key}.laz', f'{key}.laz')
+    tree = subtree('0-0-0-0')
+    with ThreadPoolExecutor(8) as pool:
+        while -1 in tree.values():
+            for branch in pool.map(subtree, [k for k,v in tree.items() if v == -1]):
+                tree.update(branch)
+        return list(pool.map(lambda key: download(f'{EPT}/ept-data/{key}.laz', f'{key}.laz'), sorted(tree)))
+
+
+def lidar(tiles):
+    def read(file):
         with laspy.open(file) as src:
             p = src.read()
             x, z = (np.asarray(p.x)-X0)*.766, (Y0-np.asarray(p.y))*.763
@@ -79,16 +88,49 @@ def lidar():
             ok = (abs(x)<858) & (abs(z)<782) & (y>270) & (y<380)
             return np.array([x[ok], z[ok], y[ok], c[ok]], dtype=np.float32)
 
-    tree = subtree('0-0-0-0')
     with ThreadPoolExecutor(8) as pool:
-        while -1 in tree.values():
-            for branch in pool.map(subtree, [k for k,v in tree.items() if v == -1]):
-                tree.update(branch)
-        return np.concatenate(list(pool.map(read,sorted(tree))),axis=1)
+        return np.concatenate(list(pool.map(read, tiles)),axis=1)
 
 
-def survey():
-    x,z,y,c = lidar()
+def fine_returns(geom, ground, measured, tiles):
+    # Small outbuildings may only span two one-metre cells. The same 570
+    # tiles also extend past the DEM crop on boundary-crossing footprints.
+    # Query only intersecting tiles, excluding noise and low ground returns.
+    x0,z0,x1,z1 = geom.bounds
+    inner = geom.buffer(-.25)
+    samples = []
+    for file in tiles:
+        with laspy.open(file) as src:
+            lo,hi = src.header.mins,src.header.maxs
+            if ((lo[0]-X0)*.766>x1 or (hi[0]-X0)*.766<x0 or
+                    (Y0-hi[1])*.763>z1 or (Y0-lo[1])*.763<z0):
+                continue
+            p = src.read()
+            x,z = (np.asarray(p.x)-X0)*.766, (Y0-np.asarray(p.y))*.763
+            y = np.asarray(p.z)-ground
+            ok = (np.asarray(p.classification)==1)&(y>1.6)&(y<measured+2.5)
+            ok &= sh.contains_xy(inner,x,z)
+            if ok.any():
+                last = np.asarray(p.return_number)==np.asarray(p.number_of_returns)
+                samples.append(np.column_stack((x[ok],z[ok],y[ok],last[ok])))
+    if not samples:
+        return None
+    pts = np.concatenate(samples)
+    # A dense set of final returns resolves the surface under overhanging
+    # branches. Open-sided structures may have only first returns aloft.
+    last = pts[pts[:,3]==1]
+    if len(last)>max(12,geom.area*.8):
+        pts = last
+    if len(pts) < max(8,geom.area*.55):
+        return None
+    # Require spatial coverage rather than trusting a single dense cluster.
+    if len(np.unique(np.floor(pts[:,:2]),axis=0)) < max(4,geom.area*.35):
+        return None
+    return pts
+
+
+def survey(tiles):
+    x,z,y,c = lidar(tiles)
     # A 2 m ground DEM from classified ground and water. Nearest fill under roofs.
     ix, iz = np.rint(x/2).astype(int)+430, np.rint(z/2).astype(int)+392
     ground = np.zeros((785,861),np.float32)
@@ -114,7 +156,7 @@ def survey():
     return h, dem, surface, float(pad)
 
 
-def roof(geom, measured, surface, ground):
+def roof(geom, measured, surface, ground, pad, tiles, image):
     # Subdivide constrained triangles along shared edges to keep the survey's
     # concave footprints, inner courts and measured roof relief watertight.
     x0,z0,x1,z1 = map(round,geom.bounds)
@@ -126,6 +168,21 @@ def roof(geom, measured, surface, ground):
     if good.sum() > max(5, geom.area*.18):
         tree = cKDTree(np.stack([x[ok][good],z[ok][good]],axis=1))
         values = values[good]
+    else:
+        pts = fine_returns(geom, ground+pad, measured, tiles)
+        if pts is not None:
+            tree = cKDTree(pts[:,:2])
+            values = pts[:,2]
+    # Sample inside the outline, away from eaves. Keep colours neutral in
+    # dense shade or where late-season foliage has covered the actual roof.
+    rows = np.floor((z[ok]/DEPTH+.5)*image.shape[0]).astype(int)
+    cols = np.floor((x[ok]/WIDTH+.5)*image.shape[1]).astype(int)
+    inside = (rows>=0)&(rows<image.shape[0])&(cols>=0)&(cols<image.shape[1])
+    tone = None
+    if inside.sum()>max(6,geom.area*.25):
+        rgb = np.median(image[rows[inside],cols[inside]],axis=0)
+        if np.ptp(rgb)<52 and rgb[1] < rgb[0]+12:
+            tone = np.clip(rgb,65,215).astype(int).tolist()
     vertices = {}
     def point(p):
         if p not in vertices:
@@ -135,11 +192,14 @@ def roof(geom, measured, surface, ground):
         return round((a[0]+b[0])*.5,2),round((a[1]+b[1])*.5,2)
     def length(a,b):
         return (a[0]-b[0])**2 + (a[1]-b[1])**2
-    step = 4 if geom.area < 450 else 6
+    step = (4 if geom.area < 450 else 6) if tree is not None else 1.4
     faces = []
     def triangle(a,b,c):
-        if length(a,b)<length(b,c): a,b,c = b,c,a
-        if length(a,b)<length(c,a): a,b,c = c,a,b
+        # Compare against the original triangle. Rotating twice before
+        # comparing all three lengths can leave a shared edge unsplit.
+        ab,bc,ca = length(a,b),length(b,c),length(c,a)
+        if bc>ab and bc>=ca: a,b,c = b,c,a
+        elif ca>ab: a,b,c = c,a,b
         if length(a,b)>step**2:
             mid = split(a,b)
             triangle(a,mid,c)
@@ -163,13 +223,20 @@ def roof(geom, measured, surface, ground):
         heights = np.median(values[ids],axis=1)
         if np.ptp(heights) < 1.4: heights[:] = np.median(heights)
     else:
-        heights = np.full(len(coords),measured)
+        # For unsampled roofs, infer a hip from the inward offset of the
+        # county footprint. Preserve the supplied peak and mark as inferred.
+        dist = sh.distance(sh.points(coords), geom.boundary)
+        heights = measured - np.minimum(dist.max() - dist, measured*.48)*.55
     packed = np.rint(np.column_stack((coords,heights))*10).astype(int).ravel().tolist()
-    return [packed,faces,walls,tree is not None]
+    return [packed,faces,walls,tree is not None,tone]
 
 
 def build():
-    h,dem,surface,pad = survey()
+    tiles = lidar_tiles()
+    h,dem,surface,pad = survey(tiles)
+    tile = download(f'{NAIP}/exportImage?bbox={BBOX}&bboxSR=4326&imageSR=4326&adjustAspectRatio=false&size=2048,1870&format=jpg&compressionQuality=90&f=image','naip.jpg')
+    if tile.read_bytes()[:2]!=b'\xff\xd8':raise ValueError('NAIP export failed')
+    image = np.asarray(Image.open(tile).convert('RGB'))
     buildings = []
     footprints = []
     for row,g in features(1):
@@ -179,7 +246,7 @@ def build():
         footprints.append(geom)
         height = max(2.4,min((row['properties']['Roof_Height'] or 10)*.3048,40))
         ground = float(h([geom.centroid.x],[geom.centroid.y])[0])
-        buildings.append([row['id'],round(ground*10),round(height*10),*roof(geom,height,surface,ground)])
+        buildings.append([row['id'],round(ground*10),round(height*10),*roof(geom,height,surface,ground,pad,tiles,image)])
     # Find distinct canopy maxima separated by at least 6 m. Exclude buildings,
     # the concept site, and tall outliers with no leaf mass in adjacent cells.
     zz,xx = np.mgrid[-777:778,-853:854]
@@ -194,6 +261,20 @@ def build():
     # Bandshell fascia and pergola are structural returns, not trees.
     allowed &= (np.hypot(x+168,z+48)>34) | (z < -54)
     canopy = np.column_stack([x,z,np.rint(h(x,z)*10),np.rint(top[mask]*10)])[allowed].astype(int)
+    # Estimate crown spread independently of tree height. Walk 12 rays
+    # through a local maximum filter to bridge small gaps in the point cloud.
+    # Stop at the first drop-off, footprint buffer or edge of the survey.
+    cover = ndimage.maximum_filter(top,3)
+    radii = []
+    for a in np.arange(12)*np.pi/6:
+        d = np.arange(1,13)
+        xs = canopy[:,0,None]+np.rint(np.cos(a)*d).astype(int)
+        zs = canopy[:,1,None]+np.rint(np.sin(a)*d).astype(int)
+        values = cover[np.clip(zs+777,0,1554),np.clip(xs+853,0,1706)]
+        ok = (values>=canopy[:,3,None]*.045)&(abs(xs)<=853)&(abs(zs)<=777)
+        ok &= ~sh.contains_xy(occupied,xs,zs)
+        radii.append(np.logical_and.accumulate(ok,axis=1).sum(axis=1))
+    radius = np.clip(np.median(radii,axis=0)-.5,canopy[:,3]*.014,canopy[:,3]*.045)
     area = sh.box(-853,-777,853,777)
     lines = []
     for layer in [2,4]:
@@ -202,13 +283,15 @@ def build():
             for line in sh.get_parts(geom.intersection(area).simplify(.3)):
                 if line.geom_type=='LineString':
                     lines.append([kind,np.rint(np.array(line.coords)*10).astype(int).ravel().tolist()])
-    data = dict(datum=round(pad,2),terrain=dem.tolist(),buildings=buildings,trees=canopy.ravel().tolist(),lines=lines)
+    data = dict(datum=round(pad,2),terrain=dem.tolist(),buildings=buildings,trees=canopy.ravel().tolist(),
+                crownRadii=np.rint(radius*10).astype(int).tolist(),lines=lines)
     target = ROOT / 'viewer/campus/new-albany.json'
     target.write_text(json.dumps(data,separators=(',',':'))+'\n')
     print(len(buildings),'buildings,',len(canopy),'crowns,',len(lines),'lines')
-    tile = download(f'{NAIP}/exportImage?bbox={BBOX}&bboxSR=4326&imageSR=4326&adjustAspectRatio=false&size=2048,1870&format=jpg&compressionQuality=90&f=image','naip.jpg')
-    if tile.read_bytes()[:2]!=b'\xff\xd8':raise ValueError('NAIP export failed')
     (SAVE/'naip.jpg').write_bytes(tile.read_bytes())
+    region = download(f'{NAIP}/exportImage?bbox=-82.85,40.055,-82.77,40.111&bboxSR=4326&imageSR=4326&adjustAspectRatio=false&size=2048,1870&format=jpg&compressionQuality=86&f=image','naip-region.jpg')
+    if region.read_bytes()[:2]!=b'\xff\xd8':raise ValueError('Regional NAIP export failed')
+    (SAVE/'naip-region.jpg').write_bytes(region.read_bytes())
 
 
 if __name__=='__main__':

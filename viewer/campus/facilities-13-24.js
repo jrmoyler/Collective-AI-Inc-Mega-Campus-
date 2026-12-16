@@ -18,13 +18,13 @@ referenceGlazing.metalness=.06;referenceGlazing.roughness=.06;referenceGlazing.e
 // Room back walls and ceilings washed by interior luminaires. Its emission
 // follows the shared dusk switch (see syncInteriorLight) instead of glowing
 // at full strength in daylight.
-const litInterior=new T.MeshStandardMaterial({name:'reference-lit-interior-wash',color:0xe8cfa6,roughness:.82,metalness:0,emissive:0xffa24c,emissiveIntensity:.55,side:T.DoubleSide});
+const litInterior=new T.MeshStandardMaterial({name:'reference-lit-interior-wash',color:0xc3b8a6,roughness:.82,metalness:0,emissive:0xffd2a6,emissiveIntensity:.22,side:T.DoubleSide});
 const floorFinish=new T.MeshStandardMaterial({name:'reference-warm-oak-floor',color:0x9b7852,roughness:.58,metalness:0});
 const sprintTrack=new T.MeshStandardMaterial({name:'reference-blue-sprint-track',color:0x2c63ae,roughness:.86});
 const turf=new T.MeshStandardMaterial({name:'reference-performance-turf',color:0x3f8b37,roughness:.95});
 const serviceDeck=new T.MeshStandardMaterial({name:'reference-teal-battery-deck',color:0x1f6d6e,roughness:.58,metalness:.12});
 architecturalGlass(referenceGlazing);occupancyVariance(litInterior);
-function syncInteriorLight(){const k=Math.max(0,Math.min(1,(materials.warm.emissiveIntensity-.12)/1.38));litInterior.emissiveIntensity=.12+.50*k;}
+function syncInteriorLight(){const k=Math.max(0,Math.min(1,(materials.warm.emissiveIntensity-.12)/1.38));litInterior.emissiveIntensity=.07+.27*k;}
 
 function outline(w,d,r){
  const pts=[];r=Math.min(r,w*.4,d*.4);
@@ -84,8 +84,22 @@ function wing(b,x,z,w,d,h,levels=2,{base=0,r=2,skin='dark',deck='dark',roof=true
   // Linear ceiling luminaires parallel to the glass.
   // Open-roofed halls have no ceiling on their top storey, so no luminaires there.
   if(roof||floor<levels-1)edges(p,x,z,e=>{if(e.len>3&&inset>2.4)for(const o of inset>4.5?[1.3,3.5]:[1.3])b.box('warm',e.mx-e.nx*o,y+fh-.1,e.mz-e.nz*o,e.len*.84,.04,.16,e.rot);});
-  // Warm room back walls are what the dusk cutaways show behind every pane.
-  if(liner)edges(liner,x,z,e=>b.pane(litInterior,e.mx,y+.3+(fh-.34)/2,e.mz,e.len+.02,fh-.34,e.rot));
+  // Recessed rooms alternate with graphite-lined reveals, allowing glimpses of
+  // the service core beyond the occupied perimeter. Keep corner bays intact.
+  if(liner)edges(liner,x,z,e=>{
+   const n=Math.max(1,Math.floor(e.len/6.3)),bay=e.len/n;
+   for(let k=0;k<n;k++){
+    const px=e.ax+e.tx*bay*(k+.5),pz=e.az+e.tz*bay*(k+.5);
+    const open=n>1&&(k+floor)%3===1;
+    if(open){
+     for(const side of [-1,1]){
+      const at=side*(bay/2-.09);
+      b.box('dark',px+at*e.tx,y+fh*.5,pz+at*e.tz,.17,fh-.58,.70,e.rot);
+     }
+     b.box('warm',px,y+fh-.72,pz,bay-.3,.095,.25,e.rot);
+    }else b.pane(litInterior,px,y+.3+(fh-.34)/2,pz,bay,fh-.34,e.rot);
+   }
+  });
  }
  if(piers)edges(p,x,z,e=>{
   if(e.len<piers*1.5)return;
@@ -252,7 +266,7 @@ function occupiedDetails(b,wing,id,floor,index){
    b.box('stone',px+.55,y+.87,pz+.25,.57,.025,.38);
   }else if(id===20||id===24){
    desk(b,px,y,pz,2.65);for(const dx of [-.8,0,.8])monitor(b,px+dx,y+.8,pz-.2,.68);
-   cabinet(b,px+1.9,y,pz-1,.72,2.0);for(let j=0;j<5;j++)b.box('cyan',px+1.9,y+.35+j*.31,pz-.66,.04,.04,.01);
+   cabinet(b,px+1.9,y,pz-.84,.72,2.0);for(let j=0;j<5;j++)b.box('cyan',px+1.9,y+.35+j*.31,pz-.50,.04,.04,.01);
   }else if(id===21){
    cabinet(b,px,y,pz,1.1,2.0);screen(b,px,y+1.45,pz+.35,.72,.5);
    for(let i=0;i<3;i++)cylinder(b,'steel',px+1.2+i*.42,y+.65,pz,.13,1.3,.13,12);
@@ -403,6 +417,12 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    b.box('copper',x-w*.049,lowH+booth.h/2,z,.16,booth.h,d*.12);
    planter(b,x,booth.top+.02,z,w*.08,2);
   }
+  // Curved head and sill wrap the upper interview loggia at the front.
+  const loggiaY=roofTop(0,lowH);
+  slab(b,'dark',-w*.11,loggiaY,d*.181,w*.482,d*.092,.38,1.6);
+  for(const side of [-1,1])b.box('copper',-w*.11+side*w*.23,loggiaY+1.02,d*.182,.16,1.38,d*.079);
+  b.box('glazing',-w*.11,loggiaY+1.07,d*.227,w*.447,1.37,.035);
+  b.box('steel',-w*.11,loggiaY+1.78,d*.227,w*.452,.12,.14);
   // Planted roof garden ring in front of the inset research floor.
   for(let x=-w*.275;x<=w*.1;x+=w*.11)planter(b,x,roofTop(0,lowH)+.02,d*.30,w*.08,2.2);
   terrace(b,w*.24,roofTop(0,lowH)+.02,d*.20,w*.26,d*.16);
@@ -440,8 +460,8 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   sector(b,sprintTrack,bendX,bendZ,.02,radius,Math.PI/2,Math.PI,y,.08,28);
   for(let i=1;i<6;i++){
    const r=i*radius/6;
-   b.box('white',(end+bendX)/2,y+.09,bendZ+r,run,.04,.16);
-   b.box('white',bendX-r,y+.09,bendZ-straight/2,.16,.04,straight);
+   b.box('white',(end+bendX)/2,y+.095,bendZ+r,run,.03,.16);
+   b.box('white',bendX-r,y+.095,bendZ-straight/2,.16,.03,straight);
    sector(b,'white',bendX,bendZ,r-.08,r+.08,Math.PI/2,Math.PI,y+.081,.025,28);
   }
   for(let lane=0;lane<6;lane++){
@@ -449,11 +469,18 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    b.box('white',start,y+.1,z,.24,.04,radius/6);
    for(let k=1;k<4;k++)b.box('white',start+k*.56,y+.1,z,.13,.04,.38);
   }
-  b.box('white',end-2,y+.09,d*.34,.24,.04,d*.17);
+  b.box('white',end-2,y+.112,d*.34,.24,.04,d*.169);
   solar(b,w*.22,roofTop(podiumH,upperH)+.35,-d*.36,w*.32,d*.15);
   const tx=-w*.09,tw=w*.48;
   slab(b,turf,tx,y,-d*.02,tw,d*.40,.10,1);
   for(const [x,z,ww,dd] of [[tx,-d*.02,tw*.93,.12],[tx,-d*.02+d*.19,tw*.93,.12],[tx,-d*.02-d*.19,tw*.93,.12],[tx-tw*.465,-d*.02,.12,d*.38],[tx+tw*.465,-d*.02,.12,d*.38],[tx,-d*.02,.12,d*.38]])b.box('white',x,y+.11,z,ww,.04,dd);
+  // Goal frames sit at the two ends of the infield, clear of the sprint lanes.
+  for(const end of [-1,1]){
+   const x=tx+end*tw*.465;
+   for(const side of [-1,1])b.box('white',x,y+1.23,-d*.02+side*3.65,.16,2.22,.16);
+   b.box('white',x,y+2.34,-d*.02,.16,.16,7.46);
+   for(let i=-5;i<=5;i++)line(b,'steel',[[x,y+2.31,-d*.02+i*.66],[x+end*1.3,y+.17,-d*.02+i*.66]],.022);
+  }
   // Timing gantry and floodlight masts at the court corners.
   for(const side of [-1,1])cylinder(b,'steel',w*.1,y+2.4,d*.34+side*d*.09,.12,4.8,.12,10);
   b.box('dark',w*.1,y+4.9,d*.34,.5,.5,d*.2);b.box('warm',w*.1,y+4.62,d*.34,.3,.04,d*.18);
@@ -564,6 +591,13 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    const a=Math.PI/2+i*Math.PI/38,r=d*.10+.43;
    b.box('copper',-w*.44+d*.10+Math.cos(a)*r,(fascia-1.83)/2,d*.305+Math.sin(a)*r,.58,fascia-1.83,.12,-a);
   }
+  // Ground the thin canopy branches in a stone seat wall and plaza footings.
+  for(const t of [.12,.36,.58]){
+   const a=a0+(a1-a0)*t;
+   cylinder(b,'stone',C[0]+Math.cos(a)*R,.39,C[1]+Math.sin(a)*R,1.02,.61,1.22,16);
+  }
+  sector(b,'stone',C[0],C[1],R+half-1.8,R+half+.22,a0,a0+.48,.13,.58);
+  sector(b,'leaf',C[0],C[1],R+half-1.55,R+half-.02,a0+.01,a0+.47,.71,.34);
   // Freestanding identity totem at the plaza edge.
   signPanel(b,null,{x:w*.43,y:3.6,z:d*.46,w:2.4,h:7.2,depth:.7,emblem:true});
   entry(b,-w*.12,d*.405+1.5,w*.2);
@@ -596,19 +630,19 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   cylinder(b,'concrete',w*.31,pad.top+.1,-d*.12,d*.17,.2,d*.17,48);ring(b,'white',w*.31,pad.top+.24,-d*.12,d*.13,.08);
   b.box('white',w*.31,pad.top+.23,-d*.12,d*.11,.06,.5);for(const a of [-1,1])b.box('white',w*.31+a*d*.052,pad.top+.23,-d*.12,.5,.06,d*.1);
   for(let i=0;i<8;i++){const a=i*Math.PI/4;b.box('cyan',w*.31+Math.cos(a)*d*.155,pad.top+.23,-d*.12+Math.sin(a)*d*.155,.4,.06,.4);}
-  // The centre demonstration home is a self-contained fallback. Its
-  // envelope is swapped for Court after the Terra Axis GLB has loaded.
+  // Keep the distant village batched separately so the five detailed
+  // exhibits can take over as a unit, without duplicate glass or roofs.
+  const batch=new Batch();
   for(let i=0;i<5;i++){
    const x=-w*.44+i*w*.105;
-   const batch=i===2?new Batch():b;
    const home=wing(batch,x,d*.34,w*.075,d*.19,4.2,1,{r:.6,skin:'dark'});
    solar(batch,x,home.top+.35,d*.34,w*.06,d*.13);
    batch.box('copper',x-w*.027,2.25,d*.436,w*.017,4.5,.64);
    batch.box('dark',x,4.07,d*.448,w*.08,.35,2.8);
    batch.box('warm',x,3.86,d*.46,w*.06,.06,.08);
    batch.box('stone',x,.13,d*.445,w*.055,.26,1.6);
-   if(i===2)root.add(batch.finish('CF-17-court-placeholder'));
   }
+  root.add(batch.finish('CF-17-court-placeholder'));
   for(let i=0;i<3;i++){
    const x=w*(.205+i*.07);
    for(const side of [-1,1]){
@@ -653,6 +687,13 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   for(let x=-w*.44;x<=-w*.25;x+=w*.065)planter(b,x,lower.top+.02,-d*.16+d*.31-2.2,w*.045,1.8);
   const bay=wing(b,-w*.30,d*.30,w*.34,d*.28,h*.5,1,{r:1});
   const front=-d*.16+d*.31;
+  // A recessed logistics gallery sits below the long dispatch-room windows.
+  b.box('dark',w*.155,h*.5,front+1.48,w*.62,.76,3.35);
+  for(let j=0;j<6;j++){
+   const x=w*(-.142+j*.117);
+   b.box('steel',x,h*.25,front+2.8,.45,h*.5,.56);
+   b.box('gold',x,h*.25,front+3.13,.12,h*.49,.12);
+  }
   // Projecting graphite identity volume over the recessed arrival.
   const sx=w*.12,sw=w*.3,sy=h*.66,sh=h*.3,sd=6.2,sz=front+sd/2-.1;
   b.box('dark',sx,sy,sz,sw,sh,sd);
@@ -734,6 +775,14 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    line(b,'steel',[[s*w*.40,podH+.4,-d*.36],[tx+s*R*.82,cy-.6,tz-R*.25]],.45);
    line(b,'cyan',[[s*w*.40,podH+1.2,d*.30+.7],[tx+s*R*.82,cy-.2,tz+R*.25+.7]],.06);
    for(const t of [.33,.66])line(b,'steel',[[s*T.MathUtils.lerp(w*.40,R*.82,t),T.MathUtils.lerp(podH,cy,t),T.MathUtils.lerp(d*.30,tz+R*.25,t)],[s*halfAt(T.MathUtils.lerp(podH,cy,t)),T.MathUtils.lerp(podH,cy,t),tz]],.2);
+  }
+  // The upper mast cluster is asymmetric in the drawing. Use telescoping
+  // white radomes on two outriggers and leave the central aerial dominant.
+  for(const [x,z,rise] of [[-5,-2,13],[5,1,9.5],[1,-6,7]]){
+   cylinder(b,'dark',x,cy+1,tz+z,.82,1.62,.93,12);
+   cylinder(b,'steel',x,cy+rise/2+1.6,tz+z,.32,rise,.22,12);
+   cylinder(b,'white',x,cy+rise*.67,tz+z,.57,rise*.65,.48,12);
+   cylinder(b,'cyan',x,cy+rise+1.67,tz+z,.16,.19,.16,10);
   }
   // Crown deck, luminous halo and antenna array.
   cylinder(b,'steel',tx,cy,tz,R,.6,R*.92,48);cylinder(b,'dark',tx,cy-.55,tz,R*.9,.5,R*.7,48);
@@ -844,6 +893,11 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   solar(b,command.x,command.top+.35,command.z,command.w*.8,command.d*.7);
   terrace(b,-w*.2,hall.top+.02,d*.26,w*.30,d*.12);
   for(let x=w*.0;x<=w*.2;x+=w*.1)planter(b,x,hall.top+.02,d*.30,w*.07,2);
+  // Layer the visitor canopy in front of the reception drum.
+  const canopyTop=hall.h*.74;
+  slab(b,'dark',-w*.06,canopyTop,d*.417,w*.36,5.3,.42,1.8);
+  for(let i=0;i<13;i++)b.box('copper',w*(-.21+i*.025),canopyTop-.15,d*.418,.15,.34,5.04);
+  for(const x of [-w*.211,w*.091])cylinder(b,'steel',x,canopyTop/2,d*.448,.27,canopyTop,.20,10);
   // Copper return blades flank the curved reception hall.
   for(const side of [-1,1]){
    for(let i=0;i<10;i++){
@@ -869,6 +923,11 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   wing(b,-w*.34,0,w*.30,d*.93,h,3,{r:1,fins:true});
   wing(b,w*.34,0,w*.30,d*.93,h,3,{r:1,fins:true,planters:false});
   wing(b,0,-d*.33,w*.40,d*.27,h,3,{r:1});
+  // A connecting gallery spans the back of the all-hands forum.
+  b.box('dark',0,h*.71,-d*.171,w*.396,.65,d*.078);
+  b.box('glazing',0,h*.71+1.08,-d*.132,w*.395,1.5,.04);
+  b.box('steel',0,h*.71+1.87,-d*.132,w*.396,.11,.12);
+  for(let j=-3;j<=3;j++)b.box('steel',j*w*.052,h*.71+1.1,-d*.132,.15,1.56,.17);
   // Recessed forum beneath a full-width lighting truss. The open front
   // retains a view from the court to the raised stage and seat rows.
   const stageZ=-d*.17;

@@ -455,3 +455,29 @@ body.watching :is(#scene-caption,#markers,#hint,#toolbar,#hover-label,#status) {
   #field-panel .field-controls select { font-size:13px; }
   #field-panel[data-district] .field-heading h2 { font-size:16px; }
 }
+
+/* Architectural drawings share the same room selection and tour entry. */
+#plan-views {display:flex; gap:6px; margin-top:8px}
+#plan-views button {font-size:13px; padding:8px 15px}
+#plan-views [aria-pressed=true] {background:#153337; border-color:#00d9b5; color:#b2fff0}
+#section-panel {min-width:0; align-self:center;}
+#section-host {height:clamp(235px,47dvh,570px);overflow:hidden;border-radius:6px;background:radial-gradient(ellipse at 52% 46%,#334657,#111f2f 84%)}
+#section-host[aria-busy=true] {opacity:.5}
+#section-host canvas {width:100%;height:100%;display:block;cursor:grab}
+#section-host canvas:active {cursor:grabbing}
+#section-tools,#section-tools label {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#section-tools {margin-top:8px}
+#section-tools label {flex:1 1 215px;font-size:12px}
+#section-tools output {width:44px;font-variant-numeric:tabular-nums}
+#section-tools input {width:70px;flex:auto;accent-color:#d4a843;padding:0;cursor:pointer;min-height:36px}
+#section-tools button {font-size:12px}
+#section-status {display:block;color:#afc2d2;font-size:12px;margin-top:6px}
+@media(max-width:760px) {
+ #plan-views button {flex:auto;min-height:44px;padding:6px 4px;font-size:12px}
+ #section-host {height:clamp(212px,35dvh,385px)}
+ #section-tools {gap:4px 8px}
+ #section-tools button {flex:auto;min-height:44px}
+ #section-tools label {flex-basis:100%}
+ #section-tools input {min-height:44px}
+ #plan-dialog .plan-body {grid-template-columns:minmax(0,1fr)}
+}

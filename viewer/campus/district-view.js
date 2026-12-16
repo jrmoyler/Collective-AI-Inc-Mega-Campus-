@@ -8,7 +8,7 @@ const towns=[
  ['0','01 · Court'],['1','02 · Gallery'],['2','03 · Terrace'],['3','04 · Canopy'],
  ['city','Town center',[160,335,670],[-205,4,116]],
  ['market','Market Square',[-160,148,370],[-333,2,211]],
- ['rose','Rose Run',[-136,66,158],[-211,0,54]],
+ ['rose','Rose Run',[-205,.5,81],[-216,-2.5,60]],
  ['arts','Arts district',[11,104,113],[-114,3,-45]],
  ['library','Library',[-450,31,211],[-430,0,128]],
 ];
@@ -30,6 +30,11 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
  const equipment=createEnergyInfrastructure(infrastructure);
  scene.add(equipment.root);
  let active=null,city=null,loading=false,loadError=false,homes=null,homeTask,feeder;
+ // Keep the five houses batched at campus scale. Approaching CF-17
+ // requests the same asset as the energy view and the New Albany lots.
+ const yard=scene.getObjectByName('CF-17');
+ const proxy=yard?.getObjectByName('CF-17-court-placeholder');
+ let village=null,nearYard=false;
  let storage=initialStorage(),options={profile:'campus'},state,lastPhase,displayKey;
  const places=$('grid-places'),ledger=$('power-ledger'),meter=$('flow-meter');
  $('grid-stop').replaceChildren(...ENERGY_STOPS.map(s=>new Option(s.title,s.id)));
@@ -80,7 +85,9 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   const aspect=viewWidth/innerHeight;
   const street=active==='new-albany'&&location()[0]==='homes';
   const single=active==='new-albany'&&homeSelected();
-  const scale=street?Math.max(.92,1.62/aspect):single?Math.max(1,1.13/aspect):Math.max(1,.94/aspect);
+  // Keep the crossing camera under the canopy on narrow screens.
+  const crossing=active==='new-albany'&&location()[0]==='rose';
+  const scale=crossing?1:street?Math.max(.92,1.62/aspect):single?Math.max(1,1.13/aspect):Math.max(1,.94/aspect);
   controls.target.fromArray(target);camera.position.fromArray(position);
   camera.position.sub(controls.target).multiplyScalar(scale).add(controls.target);
   camera.position.x+=offset;controls.target.x+=offset;
@@ -90,7 +97,12 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   homeTask??=import('./smart-homes.js').then(async mod=>{
    const designs=await mod.loadHomes();
    for(const model of designs)prepareGeometry(model);
-   mod.placePrototype(scene,designs);
+   const centre=mod.placePrototype(scene,designs);
+   if(centre){
+    village=centre.parent;
+    village.visible=nearYard;
+    proxy.visible=!nearYard;
+   }
    homes=designs;invalidate();return designs;
   }).catch(error=>{homeTask=null;throw error;});
   return homeTask;
@@ -199,6 +211,21 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   get state(){return state;},
   update(t){
    if(getPhase()!==lastPhase){calculate();onChange();}
+   if(proxy){
+    const near=camera.position.distanceToSquared(yard.position)<(nearYard?245:210)**2;
+    if(near!==nearYard){
+     nearYard=near;
+     if(village){
+      village.visible=near;
+      proxy.visible=!near;
+      invalidate();
+     }else if(near&&!homeTask){
+      // A failed approach leaves the fallback intact. Only a new approach
+      // or an explicit visit retries, never each frame.
+      prototypes().catch(error=>console.warn('Terra Axis models unavailable',error));
+     }
+    }
+   }
    equipment.update(t,state);
    if(city?.group.visible)feeder(t,state,location()[0]==='homes'||homeSelected());
   }

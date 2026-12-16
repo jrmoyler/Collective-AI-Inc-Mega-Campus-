@@ -87,12 +87,41 @@ function arc(b,x,y,z,rx,rz,start,end,steps=18,mat='steel',r=.12){
  const pts=[];for(let i=0;i<=steps;i++){const a=start+(end-start)*i/steps;pts.push([x+Math.cos(a)*rx,y,z+Math.sin(a)*rz]);}line(b,mat,pts,r);
 }
 
+// Parked delivery vehicles sit on the loading apron rather than sharing
+// a road animation. Forward is local +Z, with the bed backed into the dock.
+function dockVehicle(b,x,y,z,length,yaw=0){
+ const c=Math.cos(yaw),s=Math.sin(yaw);
+ const box=(mat,u,v,t,w,h,d)=>b.box(mat,x+c*u+s*t,y+v,z-s*u+c*t,w,h,d,yaw);
+ const cab=length/2+1.16;
+ box('dark',0,.78,.94,2.17,.42,length+1.95);
+ box('white',0,2.27,0,2.5,2.63,length);
+ box('dark',0,1.85,cab,2.42,2.04,2.16);
+ box('steel',0,2.91,cab,2.47,.17,2.19);
+ box('glass',0,2.26,cab+1.10,2.22,.86,.09);
+ box('steel',0,1.01,cab+1.16,2.42,.20,.18);
+ box('dark',0,1.42,cab+1.13,1.32,.4,.13);
+ const wheel=new T.CylinderGeometry(.49,.49,.38,16).rotateZ(Math.PI/2);
+ for(const side of [-1,1]){
+  box('glass',side*1.22,2.24,cab+.36,.06,.82,1.21);
+  box('warm',side*.94,1.45,cab+1.11,.36,.14,.09);
+  box('gold',side*1.265,1.16,0,.04,.12,length-.10);
+  for(let j=-4;j<=4;j++)box('steel',side*1.28,2.39,length*j*.115,.07,2.22,.051);
+  for(const t of [-length*.37,-length*.37+1.2,cab]){
+   const u=side*1.06;
+   b.add(wheel,'dark',x+c*u+s*t,y+.49,z-s*u+c*t,1,1,1,yaw);
+   const rim=side*1.26;
+   b.add(wheel,'steel',x+c*rim+s*t,y+.49,z-s*rim+c*t,.12,.52,.52,yaw);
+  }
+ }
+ wheel.dispose();
+}
+
 export function createReferenceFidelityDetail(f){
  const b=new Batch(),{id,w,d,h}=f,tags=[];
  switch(id){
   case 1:
       for(const q of [-.19,-.05,.09])ribWall(b,q*w,h*.10,d*.402,w*.085,h*.73,3,'gold',.17);
-   terrace(b,w*.31,h*.66+.17,d*.410,w*.25,d*.05);tags.push('oculus crown','asymmetric deep facade','cantilever terrace');
+   terrace(b,w*.31,h*.66+.3,d*.410,w*.25,d*.05);tags.push('oculus crown','asymmetric deep facade','cantilever terrace');
    break;
   case 2:
    equipmentCourt(b,w*.16,h*.92,-d*.30,w*.42,d*.19,7);equipmentCourt(b,-w*.23,h*.925,-d*.32,w*.25,d*.14,4);
@@ -177,8 +206,7 @@ export function createReferenceFidelityDetail(f){
   }
   case 26:{
    const hz=-d*.14,tx=w*.49+7.5,tz=-d*.18;
-   b.box('white',tx,2.35,tz,10,3.2,2.5);b.box('dark',tx+6,1.75,tz,2.2,2.6,2.45);b.box('glass',tx+6.9,2.3,tz,.5,1.1,2.1);
-   for(const x of [tx-3.5,tx-2.3,tx+5.8])for(const s of [-1,1])ring(b,'dark',x,.5,tz+s*1.1,.45,.2,0);
+   dockVehicle(b,tx,.28,tz,10,Math.PI/2);
    b.box('gold',w*.12,h*.77-.7,hz+d*.04,1.6,.8,1.5);line(b,'dark',[[w*.12,h*.77-1.2,hz+d*.04],[w*.12,h*.52,hz+d*.04]],.05);ring(b,'steel',w*.12,h*.52-.25,hz+d*.04,.3,.07,0);
    equipmentCourt(b,-w*.245,h+.35,d*.34,w*.3,d*.12,4);
    tags.push('assembly hall roof plant','service dock truck','crane hoist');
@@ -186,8 +214,7 @@ export function createReferenceFidelityDetail(f){
   }
   case 27:{
    equipmentCourt(b,w*.18,h+.35,-d*.42,w*.44,d*.06,6);
-   const tz=d*.5+9;b.box('white',w*.42,2.35,tz,2.5,3.2,10);b.box('dark',w*.42,1.75,tz+6,2.45,2.6,2.2);
-   const wheel=new T.TorusGeometry(.45,.2,8,24);for(const z of [tz-3.5,tz-2.3,tz+5.8])for(const s of [-1,1])b.add(wheel,'dark',w*.42+s*1.1,.5,z,1,1,1,Math.PI/2);wheel.dispose();
+   dockVehicle(b,w*.42,.28,d*.5+9,10);
    tags.push('pilot courts','roof services','industrial dock');
    break;
   }
@@ -200,7 +227,7 @@ export function createReferenceFidelityDetail(f){
    break;
   }
   case 29:{
-   for(const i of [0,2]){const x=w*.06+i*w*.17,tz=d*.5+6.5;b.box('white',x,.75+.6+1.6,tz,2.5,3.2,9);b.box('dark',x,.75+1.25,tz+5.6,2.45,2.5,2.2);}
+   for(const i of [0,2])dockVehicle(b,w*.06+i*w*.17,.28,d*.5+4.9,8);
    for(let r=0;r<4;r++)for(let c=0;c<6;c++)b.box('leaf',w*.455+.75,3+r*(h*.8-3)/3.6,-d*.46+c*d*.075,.3,2.3,2.4);
    b.box('dark',w*.455+.45,h*.4+1.5,-d*.26,.1,h*.8+.4,d*.47);
    tags.push('dispatch fleet','living green wall','food processing volumes');

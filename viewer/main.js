@@ -548,7 +548,7 @@ async function boot(){
  let last=performance.now(),frames=0;const projected=new T.Vector3(),viewPoint=new T.Vector3();
  controls.addEventListener('change',invalidateExterior);
  function render(now){
-  const dt=Math.min((now-last)/1000,.05);last=now;if(interior||entering||document.hidden||!graphicsReady)return;field.before(dt);clock=field.time.seconds;
+  const dt=Math.min((now-last)/1000,.05);last=now;if(interior||entering||document.hidden||!graphicsReady||($('#plan-dialog')?.open&&!pendingReadyEvent))return;field.before(dt);clock=field.time.seconds;
 
   if(flyover&&!reduced){camera.position.set(Math.sin(clock*.032)*1100,720,Math.cos(clock*.032)*1100);controls.target.set(0,12,-40);}
   controls.update();

@@ -87,14 +87,17 @@ export function serviceDocks(scene){
  resting.root.name='M1 · docked';
  const {root,rig}=serviceAndroid(scene);
  root.name='M1 · maintenance';
- rig.body.position.set(0,.49398,-.49);
- rig.torso.rotation.x=.63;
- rig.headPivot.rotation.x=.24;
+ // Hold the knee hinge at the pad and fold the 440 mm thigh back under
+ // the body. The forearm reaches the lower service rail of the carrier.
+ const flex=.94;
+ rig.body.position.set(0,.082185+.44*Math.cos(flex),-.335-.44*Math.sin(flex));
+ rig.torso.rotation.x=.94;
+ rig.headPivot.rotation.x=.17;
  for(const {arm,elbow} of rig.arms){
-  arm.rotation.set(-.78,0,0);elbow.rotation.x=-.459;
+  arm.rotation.set(-1.10027,0,0);elbow.rotation.x=-.82973;
  }
  for(const {thigh,shin,foot} of rig.legs){
-  thigh.rotation.x=-.36;shin.rotation.x=2.1963;foot.rotation.x=-.5363;
+  thigh.rotation.x=-flex;shin.rotation.x=1.8363+flex;foot.rotation.x=-.5363;
  }
  const carrier=cache.get(scene).carrier.clone();
  carrier.position.set(0,0,.43);

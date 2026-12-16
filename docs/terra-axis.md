@@ -2,7 +2,9 @@
 
 The CF-17 plate in the 220-acre campus artwork shows a prototype home village beside the Terra Axis Living Systems Yard. The facility schedule places the housing demonstration, property materials lab, inspection equipment and Helios operations there. The plate shows compact, flat-roofed units with dark portal frames, a recessed glass front, vertical cladding and garden paths. It supplies neither residential construction drawings nor a site approval for New Albany.
 
-The Court model occupies the middle demonstration bay at CF-17 when the solar district models load. The proposed New Albany lots use the same home along with three variants. Their layouts, service equipment, room furnishings, cladding, planting and dimensions are design proposals. All four parcels measure 22 by 26 metres. The layouts include a battery cabinet, inverter, meter, EV charger with cable, heat pump, roof PV array, shaded terrace and planted setbacks. The two upper-storey variants add a sleeping area. These exteriors show furnished bays behind the glass. They do not include residential walkthroughs.
+On approach to CF-17, five demonstration bays share the Blender geometry used in the proposed New Albany neighborhood. From west to east they show Gallery, Terrace, Court, Canopy and a second Court. The middle Court faces the Terra Axis camera in Energy. Its meter mirrors the first proposed home. Only the four homes in New Albany contribute to the residential energy balance.
+
+The street elevations use graphite portals, recessed glazing, bronze trim and narrow warm lamps. Each entrance has a standing-seam roof with a pair of raised rooflights. The photovoltaic racks rise 18 cm across each module, with separate frame, clips, rails and conduit. The compact deck includes slatted chairs, planters, a low fire bowl and a flower bed. The installation at CF-17 uses its own paving. The New Albany versions add full yards, trees, walks, drives and two carports. Their layouts, service equipment, room furnishings, cladding, planting and dimensions are design proposals. All four parcels measure 22 by 26 metres. The layouts include a battery cabinet, inverter, meter, EV charger with cable, heat pump, roof PV array, shaded terrace and planted setbacks. The two upper-storey variants add a sleeping area. These exteriors show furnished bays behind the glass. They do not include residential walkthroughs.
 
 | Study | Levels | 400 W modules | Peak DC power |
 | --- | ---: | ---: | ---: |
@@ -11,7 +13,7 @@ The Court model occupies the middle demonstration bay at CF-17 when the solar di
 | Terrace | 2 | 24 | 9.6 kW |
 | Canopy | 2 | 28 | 11.2 kW |
 
-The simulation in `viewer/campus/district-power.js` treats the four homes as illustrative loads and generators. The campus demonstration copy is excluded from the residential meter count. Installed equipment, interconnection rights, geography of the feeder and delivered energy have no field verification.
+The simulation in `viewer/campus/district-power.js` treats the four homes as illustrative loads and generators. Installed equipment, interconnection rights, geography of the feeder and delivered energy have no field verification.
 
 ## Reproduce and inspect
 
@@ -26,7 +28,9 @@ node "$packdir/pack-smart-homes.mjs"
 node --test tests/smart-homes.test.js
 ```
 
-The viewer uses Three.js's included Meshopt decoder. The test decodes the actual compressed models, checks image data, reconciles individual panel faces to the meter model, verifies lot fit and exercises the CF-17 replacement.
+The viewer uses Three.js's included Meshopt decoder. The test decodes the compressed models, checks image data, reconciles panel counts and slopes against the model, checks spacing between exhibits and verifies that the CF-17 copies share geometry with the four homes.
+
+The first visit to the neighborhood, a visit to the Terra Axis energy stop or an approach within 210 m of the yard centre loads one shared model. Above 245 m, the campus returns to its lightweight village. This separation avoids repeated switches at the boundary. If the model fails to load, the original distant village stays visible. A new approach or visit retries the load.
 
 | Court | Gallery |
 | --- | --- |

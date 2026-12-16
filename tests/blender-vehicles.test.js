@@ -69,3 +69,47 @@ test('loading budget starts after terrain generation and one failed class is iso
  assert.equal(models.drones,'campus-drones.glb');
  assert.equal(warns.mock.callCount(),1);
 });
+
+test('road details remain exposed on both sides of the exported shells',async()=>{
+ const scene=await loadFleetModel('campus-vehicles.glb');
+ scene.updateMatrixWorld(true);
+ const ray=new T.Raycaster();
+ // Each point is in the prefab's native metres. Check the first surface,
+ // since a valid lighting mesh can still sit behind an opaque body panel.
+ function visible(id,point,direction,finish){
+  const body=scene.getObjectByName(id);
+  ray.set(body.localToWorld(new T.Vector3(...point)),new T.Vector3(...direction));
+  const [hit]=ray.intersectObject(body,true);
+  assert.equal(hit?.object.material.name,finish,id+' surface at '+point);
+ }
+ const front=[0,0,-1],top=[0,-1,0];
+ for(const s of [-1,1]){
+  visible('Nomad',[s*.856,.438,4],front,'Ice');
+  visible('Nomad',[s*.84,1.5,4],front,'Ice');
+  visible('Nomad',[s*.33,3,.5],top,'Canopy');
+  visible('Nomad',[s*1.3,.518,.12],[-s,0,0],'Warm');
+  visible('Vector',[s*.957,.699,6],front,'Ice');
+  visible('Vector',[s*.24,3.408,6],front,'Canopy');
+  visible('Vector',[s*1.6,.877,0],[-s,0,0],'Rail');
+  visible('Gaia',[s*.134,.467,1],front,'Laminate');
+ }
+ visible('Gaia',[.27,1,.425],top,'Signal');
+});
+
+test('road geometry has finite, noncollapsed triangles in the close view',async()=>{
+ const scene=await loadFleetModel('campus-vehicles.glb');
+ const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+ const seen=new Set();
+ scene.traverse(mesh=>{
+  if(!mesh.isMesh||seen.has(mesh.geometry))return;
+  seen.add(mesh.geometry);
+  const {index,attributes:{position}}=mesh.geometry;
+  for(let i=0;i<index.count;i+=3){
+   a.fromBufferAttribute(position,index.getX(i));
+   b.fromBufferAttribute(position,index.getX(i+1)).sub(a);
+   c.fromBufferAttribute(position,index.getX(i+2)).sub(a);
+   const area2=b.cross(c).length();
+   assert.ok(Number.isFinite(area2)&&area2>1e-9,mesh.name+' triangle '+i/3);
+  }
+ });
+});

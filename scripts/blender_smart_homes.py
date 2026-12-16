@@ -61,7 +61,7 @@ def surfaces():
     # A 6 x 10 laminated cell sheet with collector tabs and clipped corners.
     v, u = np.mgrid[:320, :192] / 32
     s, t = abs(u % 1 - .5), abs(v % 1 - .5)
-    cells = np.ones((*u.shape, 3)) * [.08, .17, .29]
+    cells = np.ones((*u.shape, 3)) * [.035, .095, .205]
     cells += (.024 * (np.floor(u * 3 + np.floor(v)) % 5))[:, :, None]
     cells[:, 4::8] += .13
     cells[(s > .485) | (t > .485) | (s + t > .915)] = [.52, .61, .68]
@@ -154,13 +154,22 @@ def solar(x, y, base, cols, rows):
     for row in range(rows):
         cy = y + (row - (rows-1)/2)*1.96
         for sign in [-1, 1]:
-            box(x, cy+.68*sign, base+.141, cols*1.12, .08, .31, EDGE, 'Zinc')
+            # Both rails bear directly under the pitched module frames.
+            height = .276+.68*sign*.103
+            box(x, cy+.68*sign, base+height/2-.01, cols*1.12, .08, height, EDGE, 'Zinc')
         for col in range(cols):
             cx = x + (col - (cols-1)/2)*1.12
-            box(cx, cy, base+.32, 1.087, 1.79, .055, '91979b', 'Zinc')
-            corners = [(cx+i*.519, cy+j*.873, base+.353+.003*j)
-                       for i, j in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
-            form(corners, [(0, 1, 2, 3)], BLACK, 'PV laminate', True)
+            corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+            frame = [(cx+i*.544, cy+j*.895, base+.26+.092*j+k*.061)
+                     for k in (0,1) for i,j in corners]
+            form(frame, [(0,3,2,1), (4,5,6,7), (0,1,5,4), (1,2,6,5),
+                         (2,3,7,6), (3,0,4,7)], 'adb2b5', 'Zinc')
+            form([(cx+i*.522, cy+j*.873, base+.326+.09*j) for i,j in corners],
+                 [(0,1,2,3)], BLACK, 'PV laminate', True)
+            for sign in [-1,1]:
+                box(cx+.548, cy+.68*sign, base+.32+sign*.07, .048,.14,.04, EDGE,'Zinc')
+        tube((x+cols*.56-.14,cy+.63,base+.3),
+             (x+cols*.56+.10,cy+.63,base+.078),.025, BLACK,count=6)
     box(x+cols*.56+.1, y, base+.05, .075, rows*1.96, .1, ZINC, 'Zinc')
 
 
@@ -235,8 +244,32 @@ def shell(x, front, z, w, d, skin, i, upper=False):
         box(x, b, z+h-.1, w-.4, .2, .25, skin, 'Zinc')
         box(x, b, z+h+.04, w-.4, .24, .045, EDGE, 'Zinc')
         box(x+sign*(w/2-.209), front+.43, z+1.64, .055, .86, 2.63, TIMBER, 'Thermal ash')
+    # Deep graphite portal and shadow line frame the inset storefront. Sliding
+    # door pulls, a bronze head and a pair of vertical lamps remain readable
+    # at street height even when the soffit is in shadow.
+    for s in (-1,1):
+        a = x+s*(w/2-.137)
+        box(a, front-.045, z+1.63,.276,.105,3.25, EDGE,'Zinc')
+        box(a, front-.105, z+1.56,.095,.044,.95,BLACK,'Zinc')
+        box(a, front-.133, z+1.56,.052,.035,.813,LIGHT,'Opal')
+        box(x+s*.106,front+.71,z+1.47,.036,.055,.53,COPPER,'Zinc')
+    box(x,front-.052,z+3.12,w,.134,.334,EDGE,'Zinc')
+    box(x,front-.121,z+2.991,w-.53,.024,.033,COPPER,'Zinc')
     box(x, front+.26, z+2.9, w-.55, .044, .04, LIGHT, 'Opal')
-    glazed(x, front+.84, z+.33, w-.46, 2.59, max(3,round(w/1.5)))
+    # Rear facade faces the garden. Add inset window panels and overhangs.
+    for s in (-1,1):
+        a,b = x+s*w*.25,front+d
+        box(a,b+.036,z+1.89,w*.33,.105,1.64,EDGE,'Zinc')
+        for j in (-1,1):
+            box(a+j*w*.078,b+.094,z+1.89,w*.146,.038,1.48,
+                '536169' if s!=j else '41515b','Zinc')
+        box(a,b+.16,z+1.06,w*.35,.36,.07,SAND)
+        box(a,b+.22,z+2.76,w*.36,.55,.08,EDGE,'Zinc')
+    for a in [x-w/2+.29,x+w/2-.29]:
+        tube((a,front+d+.077,z),(a,front+d+.077,z+3.28),.063,EDGE)
+        for elevation in (.44,2.71):
+            tube((a,front+d+.077,z+elevation),(a,front+d+.077,z+elevation+.055),.081,COPPER)
+    glazed(x, front+.84, z+.33, w-.46, 2.59, 2*round(w/3))
     if not upper:
         living(x, front+.84, z+.33, w, i)
     else:
@@ -291,7 +324,26 @@ def entry(i, front, height):
         box(l+.055+j*.054,y-.08,1.64,.03,.22,3.18,COPPER,'Zinc')
     box(x,y-.6,3.14,w,1.3,.18,EDGE,'Zinc')
     box(x,y-1.24,3.065,w-.28,.044,.036,LIGHT,'Opal')
-    box(x,y+3.94,height+.04,w+.09,7.96,.09,EDGE,'Zinc')
+    # Raised standing-seam roof and twin clerestories in the CF-17 study.
+    box(x,y+3.94,height+.04,w+.09,7.96,.09,'5f6060','Zinc')
+    for j in range(9):
+        box(x+(j-4)*.419,y+3.94,height+.098,.031,7.92,.048,EDGE,'Zinc')
+    for s in (-1,1):
+        box(x+s*w/2,y+3.94,height+.111,.081,7.98,.17,EDGE,'Zinc')
+        box(x,y+3.94+s*3.94,height+.111,w,.094,.17,EDGE,'Zinc')
+    for a,b in [(x-.31,y+2.13),(x+.09,y+5.66)]:
+        box(a,b,height+.177,1.64,1.98,.182,EDGE,'Zinc')
+        for j in (-1,1):
+            box(a+j*.385,b,height+.274,.722,1.843,.023,'344455','Zinc')
+        box(a,b,height+.31,.047,1.98,.054,'929c9c','Zinc')
+    # Reveal boards and recessed sidelights, matching the ribbed portal.
+    for s in (-1,1):
+        box(x+s*1.041,y-.085,1.63,.081,.2,2.86,EDGE,'Zinc')
+        box(x+s*1.041,y-.199,1.64,.044,.05,1.93,LIGHT,'Opal')
+    for j in range(6):
+        box(x-.714+j*.19,y-.216,1.61,.014,.015,2.49,'432f23')
+    for j in range(3):
+        box(x+.704,y-.226,.574+j*.67,.4,.041,.029,EDGE,'Zinc')
     for k in range(3):
         box(x,y-.9-.37*k,.265-.095*k,2.46+.33*k,1.76+.02*k,.13,'b4ada3')
     # Energy cabinet with battery, inverter, smart meter, dedicated EVSE.
@@ -351,7 +403,6 @@ def lot(i, left, front):
         box(7.48,-1-j*1.846,.105,4.07,1.822,.037,'bab8af')
     for j in range(9):
         box(3.31,-5.595-j*.866,.074,1.71,.832,.079,'d3cbbf')
-    bed((left+1.31)/2, front-2.7, 1.31-left,1.07,True)
     bed(-5,-11.64,9.6,1.1)
     for side in [-1,1]:
         for j in range(4):
@@ -359,6 +410,15 @@ def lot(i, left, front):
             box(x,y,.306,.115,.115,.526,EDGE,'Zinc')
             box(x,y,.554,.124,.124,.112,LIGHT,'Opal')
             box(x,y,.632,.136,.136,.045,EDGE,'Zinc')
+    if i in (1,3):
+        for x in [5.94,9.25]:
+            for y in [-6.62,-.92]:
+                box(x,y,1.55,.14,.14,3.1,ZINC,'Zinc')
+            box(x,-3.74,3.16,.2,6.68,.18,ZINC,'Zinc')
+        for j in range(19):
+            box(7.6,-.44-j*.36,3.34,3.81,.149,.19,TIMBER)
+    # The compact terrace belongs to the exhibit too, unlike the 22 m parcel.
+    site = False
     # Terrace with a varied shade screen, a pair of loungers and a fire bowl.
     box((left+1.5)/2,front-1,.166,1.5-left,2,.25,'a9876b')
     for j in range(13):
@@ -369,11 +429,38 @@ def lot(i, left, front):
     box((left+1.5)/2,front-1.88,3.21,1.5-left,.14,.17,EDGE,'Zinc')
     for j in range(11):
         box((left+1.5)/2,front-.11-j*.17,3.318,1.5-left,.087,.092,COPPER)
+    bed((left+1.31)/2, front-2.7, 1.31-left,1.07,True)
+    # Open timber chairs show through to the deck. Back slats turn the
+    # upright fabric cushions into legible chairs in oblique views.
     for a in [left+1.35,left+3.64]:
-        box(a,front-.84,.56,.92,.92,.49,'574632')
-        box(a,front-.89,.794,.87,.76,.177,SAND)
-        box(a,front-.48,.965,.86,.17,.68,'d9c7ac')
-    tube((left+2.5,front-1.19,.311),(left+2.5,front-1.19,.767),.36,EDGE,count=16)
+        for s in [-1,1]:
+            for y in [front-.52,front-1.23]:
+                box(a+s*.454,y,.61,.066,.071,.608,EDGE,'Zinc')
+            box(a+s*.454,front-.87,.931,.091,.886,.056,TIMBER)
+            box(a+s*.454,front-.87,.596,.063,.84,.07,EDGE,'Zinc')
+        for j in range(5):
+            box(a,front-.429,.76+.116*j,.933,.049,.09,TIMBER)
+        box(a,front-.88,.639,.89,.811,.08,TIMBER)
+        box(a,front-.93,.756,.841,.726,.163,SAND)
+        box(a,front-.54,1.015,.832,.171,.448,'d9c7ac')
+        box(a-.159,front-.681,.98,.388,.139,.311,
+            ['95503c','476460','c58b58','66765b'][i])
+    bx,by=left+2.5,front-1.19
+    tube((bx,by,.315),(bx,by,.562),.244,EDGE,count=16)
+    tube((bx,by,.562),(bx,by,.719),.396,'716960',count=22)
+    tube((bx,by,.719),(bx,by,.741),.32,BLACK,count=22)
+    for j in range(10):
+        a=j*tau/10
+        tube((bx+.224*cos(a),by+.224*sin(a),.736),
+             (bx+.224*cos(a),by+.224*sin(a),.8),.064,'56534f',count=6)
+    for a in [left+.782, .74]:
+        tube((a,front-.49,.3),(a,front-.49,.842),.282,'acaa9d',count=12)
+        tube((a,front-.49,.838),(a,front-.49,.881),.307,EDGE,count=12)
+        for j in range(3):
+            b = j*tau/3
+            leaves(a+.134*cos(b),front-.49+.134*sin(b),1.06+j*.194,.314,
+                   ['395b34','6a833b','476533','8b993e'],46)
+    site=True
     # Split-rail planting edge at the rear and a private pocket garden.
     for j in range(10):
         box(-10.35+j*2.3,11.76,.68,.118,.14,1.36, SAND)
@@ -391,13 +478,6 @@ def lot(i, left, front):
                 q = (p[0]+.53*cos(b),p[1]+.44*sin(b),p[2]+random.uniform(.06,.83))
                 tube(p,q,.019,'543a2a',count=5)
                 leaves(*q,.827,['526a22','718332','809643','324d22','345c32'],139)
-    if i in (1,3):
-        for x in [5.94,9.25]:
-            for y in [-6.62,-.92]:
-                box(x,y,1.55,.14,.14,3.1,ZINC,'Zinc')
-            box(x,-3.74,3.16,.2,6.68,.18,ZINC,'Zinc')
-        for j in range(19):
-            box(7.6,-.44-j*.36,3.34,3.81,.149,.19,TIMBER)
     site = False
 
 

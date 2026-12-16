@@ -91,3 +91,48 @@ test('Water Observatory cascade descends toward the plaza and the treatment deck
   assert.ok((ROOF_PLAN[key]||[]).every(r=>r.y>=h));
  });
 });
+
+test('Vitality Center galleries frame the helix above a clear reception terrace',()=>{
+ inspect(12,(root,{w,d,h,key})=>{
+  const deck=above(root,0,d*.29);
+  assert.ok(deck.point.y>h/3 && deck.point.y<h/3+1);
+  for(const side of [-1,1]){
+   assert.ok(above(root,side*w*.22,d*.30).point.y>=h);
+   const sightline=cast(root,[side*w*.09,h*.62,d],[0,0,-1]);
+   assert.ok(sightline.point.z<0,'the upper gallery does not cross the court');
+  }
+  assert.ok((ROOF_PLAN[key]||[]).every(r=>r.y>=h));
+ });
+});
+
+test('Aether Link carries distinct radomes clear of both suspended galleries',()=>{
+ inspect(20,(root,{d,h})=>{
+  const left=above(root,-5,-d*.08-2),right=above(root,5,-d*.08+1);
+  assert.ok(left.point.y>right.point.y+2);
+  assert.ok(right.point.y>h*.91);
+ });
+});
+
+test('parked delivery vehicles are supported at the rear and cab axles',()=>{
+ for(const id of [26,27,29])inspect(id,(root,{w,d})=>{
+  // Positions come from the three local dock axes. Check the apron with
+  // approach-distance vehicles hidden so a wheel cannot mask a missing slab.
+  const spots=id===26?[[w*.49+7.5,-d*.18,1,0,10]]:
+   id===27?[[w*.42,d*.5+9,0,1,10]]:
+   [[w*.06,d*.5+4.9,0,1,8],[w*.4,d*.5+4.9,0,1,8]];
+  for(const [x,z,dx,dz,len] of spots)for(const run of [-len*.37,len/2+1.16])for(const side of [-1.06,1.06]){
+   const hit=cast(root,[x+dx*run+dz*side,.5,z+dz*run-dx*side],[0,-1,0]);
+   assert.equal(hit?.object.material,materials.path);
+   assert.ok(Math.abs(hit.point.y-.28)<.001);
+  }
+ });
+});
+
+test('the Exchange pairs solar arrays beside the glazed market roof',()=>{
+ inspect(32,(root,{w,d})=>{
+  for(const side of [-1,1]){
+   const hit=above(root,side*w*.34,-d*.19+.5);
+   assert.equal(hit.object.material,materials.solar);
+  }
+ });
+});

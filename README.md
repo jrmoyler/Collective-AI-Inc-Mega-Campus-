@@ -6,6 +6,10 @@ The September 16 package controls the current 35-facility register in `data/camp
 
 Select any facility in the scene or searchable directory, then choose **Explore inside**. All 74 proposed floors expose the six scheduled program zones, with guided room stops and keyboard/touch walking. Furnishings are interpreted, not surveyed interiors. The two unresolved facility areas remain identified as assumptions.
 
+## Inspect a building
+
+Choose **View floor plan** and switch to **Building cutaway** to slice through the illustrated structure. Try the two underground levels at CF-03 or the production lines at CF-08. **Furnished floor** uses the walkable model. Select a room, choose **Frame room**, then enter it in 3D. The [section walkthrough](evidence/sections/README.md) explains how to inspect the differences between the illustrations and the floor schedules. Review all [35 Blender exteriors](evidence/atlas-fidelity/README.md) or run `npm run test:sections` against a production build.
+
 ## Explore and share
 
 Search for a facility number, a floor, or a room. Try `Prism observation gallery` or `CF-03 B2`. Choose a destination, then open the floor plan or enter the building. The address bar tracks the destination, so copying the link shares the current stop. For example, `/?facility=CF-01&floor=12&room=2&inside=1` opens the Prism observation gallery. Room and floor numbers start at one.

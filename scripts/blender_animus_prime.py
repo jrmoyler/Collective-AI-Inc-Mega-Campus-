@@ -31,15 +31,15 @@ def material(name, rgb, metal, roughness, emission=0):
     return len(finishes)-1
 
 
-white = material("Porcelain composite", 'f4f6fb', .17, .27)
+white = material("Porcelain composite", 'e3e7f1', .17, .27)
 pearl = material("Ceramic edging", 'b3bdc6', .45, .28)
 seal = material("Graphite elastomer", '15191e', .08, .60)
 frame = material("Dark alloy", '353c46', .7, .3)
 steel = material("Turned titanium", '9da9b8', .83, .23)
 glass = material("Smoked optics", '051322', .30, .085)
 gold = material("Brass contacts", 'd69949', .7, .31)
-status = material("Status LED", '37d8ef', .03, .32, 2.4)
-kraft = material("Kraft board", 'b98351', .01, .81)
+status = material("Status LED", '1c9afa', .03, .32, 1.4)
+kraft = material("Kraft board", 'af6d39', .01, .81)
 tape = material("Tape", 'deb487', .01, .49)
 
 
@@ -71,7 +71,7 @@ def finish():
     mesh.update()
 
 
-def loft(mat, rings, n=16, power=1, origin=(0,0,0), axis=(0,1,0), smooth=True):
+def loft(mat, rings, n=16, power=1, origin=(0,0,0), axis=(0,1,0), smooth=True, rise=None):
     """Swept superellipse. Each row is height, half-width, half-depth, fore, lateral."""
     v = Vector(axis).normalized()
     w = Vector((0,0,1) if abs(v.z) < .97 else (0,-1,0))
@@ -85,6 +85,8 @@ def loft(mat, rings, n=16, power=1, origin=(0,0,0), axis=(0,1,0), smooth=True):
         for i in range(n):
             a = i*tau/n
             p = Vector(origin)+u*(x+rx*signed(sin(a)))+v*y+w*(z+rz*signed(cos(a)))
+            if rise:
+                p.y += rise(k, a)
             vertices.append(gltf(p))
             if k:
                 lo = base+(k-1)*n
@@ -133,22 +135,29 @@ finish()
 joint("Torso","Pelvis",(0,70,0))
 loft(seal,[(-8,103,83),(39,95,76),(167,113,87),(211,135,96)],18,.9)
 for y in (8,35,62,89,116,143):
-    r = 100+abs(y-35)*.18
-    loft(frame, [(y,r,84),(y+7,r+3,86),(y+19,r,84)],16,.77)
+    r = 98+abs(y-35)*.15
+    loft(frame, [(y,r,84),(y+4,r+2,86),(y+23,r,84)],20,.86)
 for s in (-1,1):
     rod(steel,(s*88,21,-52),(s*120,224,-59),12)
     rod(seal,(s*109,124,-57),(s*125,240,-59),17)
 
 loft(frame, [(155,106,83),(180,123,99,-9),(310,164,111,-8),(406,171,92,-8),
              (454,142,81,-6),(484,79,65,-4)],24,.8)
-loft(white,[(189,109,94,17),(202,126,101,16),(259,151,111,17),
-            (358,169,114,14),(426,171,101,10),(458,143,94,6),(488,85,76,2),
-            (493,72,73)],24,.82)
-# Breastplate channel and status lens.
+# The bottom hem sweeps up toward the sternum over the dark midriff.
+# Keep the lip and breastplate in the same section coordinates.
+def hem(a):
+    return max(0, cos(a))**4 * 68
+
+loft(pearl,[(177,112,92,15),(181,120,98,14),(187,122,98,14)],
+     32,.82,rise=lambda k,a: hem(a))
+loft(white,[(184,119,98,14),(192,125,102,14),(226,141,109,16),
+            (302,164,116,15),(350,168,114,14),(426,166,98,10),(458,143,94,6),
+            (488,85,76,2),(493,72,73)],32,.82,
+     rise=lambda k,a: hem(a) * (1,1,.85,.25,0,0,0,0,0)[k])
+# Graphite dorsal service fairing, flush louvers, ceramic shoulder collar.
 for s in (-1,1):
-    rod(pearl,(s*5,292,129),(s*79,316,122),2.2)
-    rod(pearl,(s*114,402,94),(s*149,368,72),2)
-    bevel(white,(s*69,318,-95),(98,201,48),19,.65)
+    rod(pearl,(s*5,277,130),(s*76,306,121),1.5)
+    bevel(seal,(s*69,318,-95),(98,201,48),19,.65)
     for y in (282,300,318,336,354):
         bevel(frame,(s*68,y,-120),(61,8,5),2)
 bevel(frame,(0,323,-114),(39,202,36),9)
@@ -164,31 +173,38 @@ rod(seal,(0,-23,0),(0,101,0),51,18)
 for y in range(-6,89,17):
     rod(frame,(0,y,0),(0,y+10,0),54,18)
 for s in (-1,1):
-    rod(steel,(s*46,1,-21),(s*55,89,5),9)
+    rod(steel,(s*42,1,-26),(s*51,89,5),7)
 finish()
 
 joint("Head","Neck",(0,140,0))
-loft(frame,[(-97,39,45,27),(-64,68,75,20),(-18,86,99),(50,82,88),(73,57,82)],24)
-loft(white,[(-45,59,61,-39),(-14,87,78,-32),(37,92,102,-10),
-            (76,89,103,-7),(98,77,88,-11),(120,55,61,-13),(132,28,33,-16),
-            (133.5,14,17,-16)],28)
-loft(white,[(-105,30,36,41),(-99,45,40,43),(-66,58,49,48),(-36,75,48,53),
-            (22,81,42,62),(52,76,53,47)],24,.77)
+# Tapered chin, temple and brow are continuous across the crown. The
+# lower cheeks taper toward the front to leave the neck boot visible.
+loft(frame,[(-97,34,39,24),(-64,59,67,22),(-18,81,93),(50,79,85),(73,54,79)],24)
+loft(white,[(-102,24,26,48),(-98,37,33,50),(-77,48,40,53),
+            (-45,63,48,51),(-18,72,58,44),(9,75,62,39),(29,78,60,43),
+            (39,78,58,43),(49,72,56,42)],28,.78)
+loft(white,[(-42,53,53,-43),(-24,70,68,-36),(4,83,91,-16),(31,84,108,-5),
+            (42,84,109,-4),(71,82,105,-5),(98,71,89,-11),
+            (118,52,64,-13),(130,31,34,-14),(133.5,12,17,-14)],28,.91)
 for s in (-1,1):
-    hub(s*78,-2,-8,36,15,s)
-    rod(glass,(s*100,-2,-8),(s*101,-2,-8),21,18)
-    rod(status,(s*101,-2,-8),(s*102,-2,-8),14,16)
-    rod(white,(s*79,-16,3),(s*49,-78,49),14)
-    rod(steel,(s*62,64,65),(s*84,20,35),2)
-    # Independent recessed binocular cameras under a white brow.
-    loft(glass,[(-13,19,8,0,0),(-10,27,9,0,0),(5,29,9,0,0),
-                (13,19,7,0,0)],16,.67,(s*32,13,99),(-s*.20,1,0))
-    rod(steel,(s*32,13,106),(s*32,13,110),9,18)
-    rod(glass,(s*32,13,110),(s*32,13,112),8,18)
-    rod(status,(s*32,13,112),(s*32,13,113),2)
-    rod(pearl,(s*51,-30,88),(s*34,-83,83),2)
-bevel(pearl,(0,-53,97),(42,5,5),2)
-bevel(white,(0,-21,102),(18,30,13),4,.72)
+    # High-mounted optical pods with a dark swept cheek recess.
+    loft(seal,[(-47,4,7,-1,-s*10),(-16,13,31),(16,15,43),
+               (36,15,36),(51,10,22),(56,6,12)],16,.93,(s*73,4,-8))
+    rod(white,(s*71,-10,27),(s*45,-78,52),12)
+    hub(s*76,19,-9,34,14,s)
+    rod(glass,(s*97,19,-9),(s*98,19,-9),20,18)
+    rod(status,(s*98,19,-9),(s*99,19,-9),15,16)
+    rod(white,(s*99,19,-9),(s*100,19,-9),5,12)
+
+    # Each dark camera recess wraps around its own curved cheek.
+    loft(glass,[(-13,15,9),(-10,25,10),(6,27,10),(13,22,9)],
+         16,.70,(s*32,12,94),(-s*.12,1,0))
+    rod(frame,(s*31,12,100),(s*31,12,105),9,16)
+    rod(glass,(s*31,12,105),(s*31,12,107),7,16)
+    rod(status,(s*31,12,107),(s*31,12,108),2)
+    rod(pearl,(s*48,-30,86),(s*32,-81,81),1.6)
+    rod(pearl,(0,-57,99),(s*19,-54,96),1.7)
+loft(white,[(-30,9,6,101),(-24,11,10,102),(8,7,6,100)],12,.68)
 finish()
 
 for s, suffix in ((-1,"L"),(1,"R")):
@@ -197,8 +213,12 @@ for s, suffix in ((-1,"L"),(1,"R")):
                (42,61,66),(59,48,51),(68,27,27),(71,11,14)],18)
     loft(white,[(-56,33,53,0,s*38),(-30,38,73,0,s*36),(6,40,76,0,s*39),
                 (41,32,66,0,s*36),(61,23,46,0,s*25),(73,14,23,0,s*14)],16,.84)
-    rod(frame,(0,-58,0),(0,-260,0),44,14)
-    loft(white,[(-234,39,41),(-210,49,56),(-126,58,57),(-58,57,63),(-41,47,51)],16)
+    # Cap service port visible on the side of the right operator in M1.
+    for mat,x,r in ((pearl,80,27),(frame,82,23),(seal,84,20),(steel,85,6)):
+        rod(mat,(s*(x-6),8,0),(s*x,8,0),r,16)
+    rod(frame,(0,-58,0),(0,-260,0),39,14)
+    loft(white,[(-241,39,41),(-223,46,52),(-126,53,55),(-58,53,58),(-41,44,51)],16)
+    loft(pearl,[(-239,40,44),(-232,43,48),(-229,43,48)],16)
     rod(steel,(s*24,-226,-31),(s*24,-264,-27),8)
     rod(steel,(-s*24,-226,-31),(-s*24,-264,-27),8)
     finish()
@@ -209,7 +229,9 @@ for s, suffix in ((-1,"L"),(1,"R")):
         rod(steel,(j*27,-38,-11),(j*20,-220,-21),9)
     loft(white,[(-213,34,32,7),(-174,45,42,7),(-95,53,57,7),
                 (-45,48,53,7),(-38,39,43,7)],16,.72)
-    rod(seal,(s*37,-201,-14),(s*49,-58,-26),5)
+    loft(frame,[(-196,4,6,-14,s*38),(-176,6,13,-14,s*41),
+                (-89,8,22,-14,s*49),(-69,4,16,-14,s*49)],12,.67)
+    rod(seal,(s*37,-191,-14),(s*49,-80,-14),5)
     for y in (-48,-175):
         rod(steel,(s*37,y,12),(s*(46 if y==-175 else 52),y,12),5)
     for y,r,mat in ((-238,36,steel),(-222,35,seal),(-216,38,pearl)):
@@ -235,22 +257,26 @@ for s, suffix in ((-1,"L"),(1,"R")):
     joint("Hip"+suffix,"Pelvis",(s*100,0,0))
     hub(0,-34,0,70,50,s)
     rod(frame,(0,-45,0),(0,-403,0),50,14)
-    loft(white,[(-359,54,56,9),(-327,61,69,8),(-188,80,91,6),
-                (-125,82,90,4),(-89,75,80,4),(-79,62,66,4)],18,.85)
+    loft(white,[(-388,51,51,5),(-363,55,60,6),(-276,64,75,8),(-188,74,86,5),
+                (-125,76,87,4),(-75,68,77,4),(-47,53,59,4)],18,.85)
     rod(seal,(s*44,-113,-68),(s*32,-388,-49),14)
     rod(steel,(-s*39,-164,-57),(-s*29,-400,-39),10)
-    rod(frame,(s*71,-112,32),(s*51,-319,38),3)
+    for mat,x,r in ((pearl,77,25),(seal,79,21),(frame,81,13)):
+        rod(mat,(s*66,-110,8),(s*x,-110,8),r,16)
+    loft(pearl,[(-387,52,53,5),(-380,54,55,5),(-376,53,54,5)],18,.85)
     finish()
     joint("Knee"+suffix,"Hip"+suffix,(0,-440,0))
     hub(0,0,0,58,52,s)
-    bevel(frame,(0,-7,43),(96,117,47),17,.73)
-    bevel(white,(0,10,59),(75,63,39),17,.8)
+    bevel(frame,(0,-7,41),(96,117,44),17,.73)
+    # Cap and toe shells also support the kneeling pose on the dock.
+    loft(white,[(-10,12,9,58),(4,24,15,67.8),(27,32,16,61.8),
+                (45,31,14,51),(51,16,11,45)],16)
     rod(frame,(0,-42,0),(0,-405,0),39,14)
-    loft(white,[(-365,39,38,4),(-319,46,53,1),(-203,53,70,-6),
-                (-141,63,76,-10),(-85,58,63,-5),(-67,49,49,0)],16,.77)
+    loft(white,[(-365,37,38,4),(-319,41,51,1),(-203,48,68,-6),
+                (-141,57,74,-10),(-85,53,61,-5),(-67,48,49,0)],16,.77)
     rod(steel,(s*11,-168,-79),(s*11,-383,-46),9)
     rod(seal,(-s*15,-158,-77),(-s*15,-395,-42),11)
-    rod(steel,(s*48,-315,-1),(s*61,-118,7),3)
+    loft(pearl,[(-365,38,39,4),(-355,39,42,4),(-352,38,41,4)],16,.77)
     for y in (-405,-387,-369):
         rod(frame,(0,y,0),(0,y+9,0),43,16)
     finish()
@@ -260,7 +286,14 @@ for s, suffix in ((-1,"L"),(1,"R")):
     loft(white,[(-64,59,124,53),(-56,61,126,53),(-39,60,119,49),
                 (-16,55,94,27),(-3,49,59,4)],16,.54)
     bevel(white,(0,-14,28),(89,80,69),19,.71)
-    bevel(frame,(0,-52,109),(117,18,7),3,.58)
+    # Split toe and arched instep plates following the contour of the shoe.
+    for y,z,w in ((-7,61,35),(-16,93,39),(-25,117,42)):
+        rod(frame,(-w,y,z),(w,y,z),5)
+        rod(pearl,(-w,y+3,z),(w,y+3,z),4)
+    loft(pearl,[(-66,56,50,130),(-55,59,54,130),(-45,57,50,132),
+                (-37,51,43,132),(-32,39,35,130)],16,.62)
+    loft(white,[(-62,57,46,137),(-52,58,48,138),(-41,55,42,137),
+                (-34,49,39,138),(-29,32,31,137)],16,.62)
     for x in (-36,36):
         for z in (2,127):
             rod(gold,(x,-85,z),(x,-86.5,z),8)
@@ -273,10 +306,20 @@ bevel(white,(-88,123,0),(94,1,106),.3,.045,12)
 for k in range(15):
     x=-127+k*5
     rod(seal,(x,124,-31),(x,124,9),1+k%3*.3,6)
+# Dark compression guards on the bottom and rear corners. Recycled-board
+# symbol printed above the bottom fold.
 for s in (-1,1):
-    rod(frame,(s*20,62,117),(0,96,117),5,8)
-    rod(frame,(s*8,73,118),(0,88,118),3,8)
-rod(frame,(-11,68,118),(10,68,118),4,8)
+    bevel(frame,(s*163,0,-114),(12,245,10),1,.15)
+    bevel(frame,(s*152,-111,0),(37,24,235),2,.15)
+    bevel(frame,(s*158,-93,116),(22,44,7),2,.16)
+bevel(frame,(0,-123,0),(339,13,234),2,.06)
+def mark(a,x,y):
+    return (x*cos(a)-y*sin(a),81+y*cos(a)+x*sin(a),117)
+
+
+for a in (tau/6,tau/2,5*tau/6):
+    rod(frame,mark(a,-16,8),mark(a,12,8),4,8)
+    rod(frame,mark(a,6,1),mark(a,12,8),3,8)
 finish()
 
 # Small wheeled service unit shown alongside the kneeling operator in M1.
@@ -285,26 +328,30 @@ joint("Carrier",None,(1000,0,0))
 blue = material("Cerulean service insert", '1e72c3', .2, .33)
 bevel(frame,(0,147,0),(512,114,563),35,.34,20)
 bevel(white,(0,395,0),(605,596,661),52,.21,24)
-bevel(glass,(0,527,323),(481,193,39),14,.27,20)
+bevel(frame,(0,527,321),(509,202,36),16,.27,20)
+bevel(glass,(0,527,326),(493,189,38),14,.27,20)
 for s in (-1,1):
     for mat,z,r in [(frame,349,37),(steel,352,30),(glass,356,26),(status,357,11)]:
         rod(mat,(s*173,530,z-7),(s*173,530,z),r,20)
-    bevel(frame,(s*304,404,-154),(13,534,89),4,.25)
-    rod(seal,(s*306,414,70),(s*311,414,70),14)
+    bevel(frame,(s*304,395,-154),(13,568,72),4,.25)
+    bevel(seal,(s*311,395,-154),(9,560,45),4,.25)
+    bevel(frame,(s*206,391,329),(43,66,10),4,.32)
+    rod(gold,(s*298,300,-95),(s*310,300,-95),15)
+    rod(seal,(s*298,414,70),(s*311,414,70),14)
     for z in (-198,198):
         for mat,x1,x2,r in [(seal,210,317,120),(steel,317,325,82),(frame,325,330,66),
                             (steel,330,337,29)]:
             rod(mat,(s*x1,120,z),(s*x2,120,z),r,24)
-    bevel(frame,(s*187,337,-330),(120,131,22),6,.28)
-    for y in (300,326,352,378):
+    bevel(frame,(s*187,222,-330),(120,139,22),6,.28)
+    for y in (183,209,235,261):
         bevel(steel,(s*187,y,-343),(62,8,7),2)
-    rod(glass,(s*206,269,330),(s*206,269,338),18)
-bevel(blue,(0,360,329),(122,102,21),8,.31)
+    rod(glass,(s*206,269,318),(s*206,269,338),18)
+bevel(blue,(0,365,329),(99,107,21),8,.31)
 bevel(glass,(0,210,331),(213,134,29),11,.37)
 bevel(steel,(0,212,346),(102,35,6),2)
 bevel(glass,(0,692,0),(468,16,468),5,.26)
-for x in range(-189,190,63):
-    bevel(blue,(x,701,0),(57,4,411),1,.09)
+for x in (-106,106):
+    bevel(blue,(x,701,0),(204,4,411),1,.09)
 finish()
 
 out = Path(__file__).resolve().parents[1] / "public/models/animus-prime.glb"

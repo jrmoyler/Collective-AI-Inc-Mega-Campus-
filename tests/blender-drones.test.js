@@ -108,3 +108,51 @@ test('the native Sky Vector and moving tray meet at the redesigned cradle',()=>{
     close(ray.intersectObject(pads)[0].distance,1.03/3.6-craft.userData.parcel.position.y,.002);
   }
 });
+
+test('Sky Vector grip clears the well, seats on the magnetic pickup and leaves a finger recess',()=>{
+  const hull=drones.getObjectByName('Monocoque'), pack=drones.getObjectByName('Payload');
+  const box=new Box3().setFromObject(pack,true);
+  assert.ok(box.max.x<.475/3.6 && box.min.x>-.475/3.6);
+  const ray=new Raycaster(new Vector3(0,-.18,0),new Vector3(0,1,0));
+  const underside=ray.intersectObject(pack)[0];
+  close(underside.distance,.009);
+  const pickup=ray.intersectObject(hull)[0];
+  close(pickup.point.y,box.max.y);
+  ray.ray.direction.set(0,-1,0);
+  const lid=ray.intersectObject(pack)[0];
+  assert.ok(underside.point.y-lid.point.y>.017);
+  // Sight through the grip from the front, but hit the side post off centre.
+  ray.ray.origin.set(0,-.18,.15);
+  ray.ray.direction.set(0,0,-1);
+  assert.equal(ray.intersectObject(pack).length,0);
+  ray.ray.origin.x=.057;
+  assert.ok(ray.intersectObject(pack).length>0);
+});
+
+test('the two survey aircraft have distinct silhouettes and the same ground contact',()=>{
+  const hull=name=>new Box3().setFromObject(drones.getObjectByName(name+'Hull'),true);
+  const white=hull('VectorHub'), field=hull('TerraAxis');
+  close(white.min.y,-.1245);
+  close(field.min.y,white.min.y);
+  const w=white.getSize(new Vector3()), f=field.getSize(new Vector3());
+  assert.ok(f.x>w.x && f.y>w.y && f.z<w.z);
+  const height=name=>drones.getObjectByName(name+'Motor0').position.y;
+  assert.ok(height('TerraAxis')>height('VectorHub'));
+});
+
+test('aircraft primitives contain finite triangles with nonzero area',()=>{
+  const seen=new Set();
+  const a=new Vector3(), b=new Vector3(), c=new Vector3();
+  drones.traverse(o=>{
+    if(!o.isMesh || seen.has(o.geometry))return;
+    const {index,attributes:{position}}=o.geometry;
+    seen.add(o.geometry);
+    for(let i=0;i<index.count;i+=3){
+      a.fromBufferAttribute(position,index.getX(i));
+      b.fromBufferAttribute(position,index.getX(i+1));
+      c.fromBufferAttribute(position,index.getX(i+2));
+      const area=b.sub(a).cross(c.sub(a)).lengthSq();
+      assert.ok(Number.isFinite(area) && area>1e-22,o.name+' triangle '+i/3);
+    }
+  });
+});

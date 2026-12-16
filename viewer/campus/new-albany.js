@@ -36,9 +36,39 @@ function landscape(group,invalidate){
     });
   }
   mesh(group,'USGS ground surface · USDA NAIP land cover',terrain,mat,false);
+  // Extend the edge elevations beneath county outlines that cross the tile
+  // boundary. The second NAIP tile shares the survey centre and covers
+  // four times its width and depth. The outer ring is imagery only.
+  const skirt=[],faces=[],regionalUV=[];
+  for(const [a,b,n] of [
+    [[-W/2,-D/2],[W/2,-D/2],cols],[[W/2,-D/2],[W/2,D/2],rows],
+    [[W/2,D/2],[-W/2,D/2],cols],[[-W/2,D/2],[-W/2,-D/2],rows]
+  ]){
+    for(let i=0;i<=n;i++){
+      const x=a[0]+(b[0]-a[0])*i/n,z=a[1]+(b[1]-a[1])*i/n,h=heightAt(x,z);
+      const j=skirt.length/3;
+      for(const scale of [1,1.08,1.3,4]){
+        skirt.push(x*scale,scale<1.3?h:-23,z*scale);
+        regionalUV.push(.5+x*scale/(4*W),.5-z*scale/(4*D));
+      }
+      if(i)for(const k of [j,j+1,j+2])faces.push(k-4,k,k-3,k,k+1,k-3);
+    }
+  }
+  const rim=new T.BufferGeometry();
+  rim.setAttribute('position',new T.Float32BufferAttribute(skirt,3));
+  rim.setAttribute('uv',new T.Float32BufferAttribute(regionalUV,2));
+  rim.setIndex(faces);rim.computeVertexNormals();
+  const region=new T.MeshStandardMaterial({color:0x697b4b,roughness:1,side:T.DoubleSide});
+  mesh(group,'Extrapolated terrain rim',rim,region,false);
+  if(typeof document!=='undefined'){
+    new T.TextureLoader().load('./new-albany/naip-region.jpg',map=>{
+      map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
+      region.map=map;region.color.set(0xf1f1e4);region.needsUpdate=true;invalidate();
+    });
+  }
   // Terrain apron is outside the mapped sector, not part of the city survey.
   mesh(group,'Landscape beyond survey',new T.PlaneGeometry(16000,16000).rotateX(-Math.PI/2),
-    new T.MeshStandardMaterial({color:0x566e3c} ),false).position.y=-23;
+    new T.MeshStandardMaterial({color:0x566e3c} ),false).position.y=-24;
   const geometry=blocks(group);
   // Edges follow county polylines. County pavement is a line survey of BOTH
   // curbs, not a road-centre trace. Never extrude each line into a whole road.
@@ -106,59 +136,137 @@ function blocks(group){
   return {add,beam,draw};
 }
 
-// One Georgian window bay. Mipmapped material avoids thousands of mullion
-// meshes on distant elevations. Landmark trim is modeled separately below.
+// Repeat the bay horizontally but keep the windows, lintels and plinths
+// level across the entire footprint, independent of lidar roof tessellation.
+const skins=[[162,87,66],[139,73,56],[221,198,166],[235,226,206]];
+const courses=['window','door','store','blank'];
+const tiles=skins.length*courses.length;
 function facade(){
   if(typeof document==='undefined')return null;
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=256*tiles;
   const ctx=canvas.getContext('2d');
   function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
-  box(0,0,256,256,'#e7c8b5');
-  for(let j=0;j<32;j++)for(let i=-1;i<10;i++){
-    const t=195+((i*17+j*31+61)%35);
-    box(i*26+(j%2)*13,j*8,25.4,7.3,'rgb('+t+','+(t-25)+','+(t-39)+')');
+  for(const [style,base] of skins.entries())for(const kind of courses){
+    box(0,0,256,256,'#c4ac97');
+    const clap=style===3;
+    const w=clap?256:32,h=clap?14:9;
+    for(let j=0;j*h<256;j++)for(let i=-1;i*w<256;i++){
+      const t=((i*17+j*31+61)%23)-11;
+      box(i*w+(clap?0:j%2*16),j*h,w-(clap?0:.65),h-.85,'rgb('+base.map(c=>c+t).join(',')+')');
+    }
+    if(kind!=='blank'){
+      const shop=kind==='store',entry=kind==='door';
+      const edge=shop?12:73,top=shop?42:50,bottom=entry?256:shop?225:196;
+      // Stone reveals and a recessed sash. Each pane gets a graded sky reflection.
+      box(edge-5,top-3,271-2*edge,bottom-top+13,'#49332d');
+      box(edge-6,top-6,268-2*edge,bottom-top+12,'#fff7e9');
+      const pane=ctx.createLinearGradient(0,top,0,bottom);
+      pane.addColorStop(0,'#678395');pane.addColorStop(.44,'#3a5265');pane.addColorStop(1,'#1b2831');
+      box(edge,top,256-2*edge,bottom-top,pane);
+      for(const x of shop?[68,126,184]:[110,144])box(x,top,3,bottom-top,shop?'#181f26':'#ded7c5');
+      for(const y of shop?[94]:[86,122,158])box(edge,y,256-2*edge,3,'#ded7c5');
+      box(edge-11,top-16,278-2*edge,10,'#f1e1c9');
+      if(entry){
+        box(edge,110,110,146,'#202c30');
+        for(const x of [79,131]){
+          box(x,118,46,91,'#526868');box(x,216,46,28,'#394748');
+          box(x===79?119:133,182,3,14,'#e6c99b');
+        }
+      }else box(edge-10,bottom+4,276-2*edge,9,'#f5ead7');
+      if(clap&&!shop)for(const x of [34,191])box(x,top-4,31,bottom-top+8,'#33433f');
+    }
+    ctx.translate(0,256);
   }
-  box(0,0,256,7,'#fff7e8');box(0,7,256,4,'#927566');
-  box(69,46,122,163,'#775e58');box(72,43,112,158,'#fff9ef');
-  box(78,50,100,145,'#28405a');box(80,62,96,50,'#455e75');
-  box(80,128,96,65,'#2b4558');box(77,119,102,4,'#efe4ce');
-  for(const x of [111,144])box(x,50,2,146,'#cabad0');
-  for(const y of [84,158])box(77,y,102,2,'#cec6bb');
-  box(63,198,130,8,'#f9ebce');box(65,34,126,10,'#fbf0dc');
   const texture=new T.CanvasTexture(canvas);
-  texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+  texture.wrapS=T.RepeatWrapping;texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
   return texture;
+}
+
+// Rejoin straight runs previously split every 4–6 m for triangulation.
+// A corner or a footprint setback starts a fresh sequence of whole bays.
+function spans(coords,ring){
+  const edges=ring.map((id,i)=>{
+    const a=id*3,b=ring[(i+1)%ring.length]*3;
+    const x=coords[a]/10,z=coords[a+1]/10,y=coords[a+2]/10;
+    const xx=coords[b]/10,zz=coords[b+1]/10,yy=coords[b+2]/10;
+    return {x,z,y,xx,zz,yy,len:Math.hypot(xx-x,zz-z),angle:Math.atan2(zz-z,xx-x)};
+  }).filter(e=>e.len>0);
+  const corner=edges.findIndex((e,i)=>Math.cos(e.angle-edges[(i+1)%edges.length].angle)<.99)+1;
+  const runs=[];
+  for(const edge of edges.slice(corner).concat(edges.slice(0,corner))){
+    let run=runs.at(-1);
+    if(!run||Math.cos(run.angle-edge.angle)<.99){
+      run={angle:edge.angle,len:0,edges:[]};runs.push(run);
+    }
+    edge.start=run.len;
+    run.edges.push(edge);run.len+=edge.len;
+  }
+  return runs;
 }
 
 function buildings(group){
   const rp=[],ri=[],rc=[],wp=[],wi=[],wc=[],uv=[];
-  const brick=[0xb6735f,0xac6252,0x995747,0xf2e8d5,0xdec8ab,0x9a5745];
   const slate=[0x585a5b,0x4c5055,0x7c7972,0x616669,0x716d62];
   const trim=blocks(group);
-  for(const [id,datum,,coords,triangles,rings] of survey.buildings){
+  for(const [id,datum,,coords,triangles,rings,,tone] of survey.buildings){
     const base=datum/10,start=rp.length/3;
-    const wall=new T.Color([459313,461448,461403].includes(id)?0xb26b52:brick[id%brick.length]);
-    const roof=new T.Color(id===461403?0xdcd8c8:slate[id%slate.length]);
+    const landmark=[459313,461448,461403].includes(id);
+    const style=landmark?0:[0,1,0,3,2,1][id%6];
+    const roof=new T.Color(slate[id%slate.length]);
+    if(tone)roof.lerp(new T.Color().setRGB(...tone.map(c=>c/255),T.SRGBColorSpace),.68);
+    if(id===461403)roof.set(0xdcd8c8);
     for(let i=0;i<coords.length;i+=3){
       rp.push(coords[i]/10,base+coords[i+2]/10,coords[i+1]/10);
       rc.push(roof.r,roof.g,roof.b);
     }
     for(const t of triangles)ri.push(start+t);
-    for(const ring of rings){
-      for(let k=0;k<ring.length;k++){
-        const a=ring[k]*3,b=ring[(k+1)%ring.length]*3;
-        const x=coords[a]/10,z=coords[a+1]/10,y=coords[a+2]/10;
-        const xx=coords[b]/10,zz=coords[b+1]/10,yy=coords[b+2]/10;
-        const n=wp.length/3,len=Math.hypot(xx-x,zz-z);
-        const floors=clamp(Math.round((y+yy)/7.8),1,5),width=len<1.55?.1:Math.max(1,Math.round(len/3.5));
-        const low=Math.min(base-.4,heightAt(x,z)-.4,heightAt(xx,zz)-.4);
-        const floorHeight=(y+yy)/(floors*2);
-        wp.push(x,low,z,xx,low,zz,xx,base+yy,zz,x,base+y,z);
-        wi.push(n,n+1,n+2,n,n+2,n+3);
-        uv.push(0,(low-base)/floorHeight,width,(low-base)/floorHeight,width,yy/floorHeight,0,y/floorHeight);
-        for(let j=0;j<4;j++)wc.push(wall.r,wall.g,wall.b);
-        if(len>.1 && Math.hypot(x+280,z-150)<390){
-          trim.beam(x,base+y,z,xx,base+yy,zz,.29,.22,stone);
+    const eaves=rings[0].map(i=>coords[i*3+2]/10).sort((a,b)=>a-b);
+    const eave=eaves[Math.floor(eaves.length*.25)];
+    const floors=clamp(Math.round(eave/3.48),1,5),pitch=eave/floors;
+    const market=[457521,457253,458172,457541,456576].includes(id);
+    for(const [side,ring] of rings.entries()){
+      const runs=spans(coords,ring);
+      const front=side===0&&!landmark?runs.reduce((best,r)=>!best||r.len>best.len?r:best,null):null;
+      for(const run of runs){
+        const bays=Math.max(1,Math.round(run.len/3.6));
+        const door=run===front&&run.len>3&&eave>=2.4;
+        for(const {x,z,y,xx,zz,yy,len,start:s} of run.edges){
+          const low=Math.min(-.4,heightAt(x,z)-base-.4,heightAt(xx,zz)-base-.4);
+          const u=s*bays/run.len,v=(s+len)*bays/run.len;
+          function panel(bottom,left,right,kind,first=u,last=v){
+            if(left<=bottom&&right<=bottom)return;
+            const n=wp.length/3,tile=style*courses.length+courses.indexOf(kind);
+            const t=1-(tile+.982)/tiles,b=1-(tile+.018)/tiles;
+            const a=(first-u)/(v-u),c=(last-u)/(v-u);
+            const x1=x+a*(xx-x),z1=z+a*(zz-z),x2=x+c*(xx-x),z2=z+c*(zz-z);
+            wp.push(x1,base+bottom,z1,x2,base+bottom,z2,x2,base+right,z2,x1,base+left,z1);
+            wi.push(n,n+1,n+2,n,n+2,n+3);
+            uv.push(first,t,last,t,last,b,first,b);
+            const light=kind==='blank'&&bottom<0 ? .55 : 1;
+            for(let j=0;j<4;j++)wc.push(light,light,light);
+          }
+          panel(low,0,0,'blank');
+          const count=Math.min(floors,Math.floor((Math.min(y,yy)+.00001)/pitch));
+          for(let floor=0;floor<count;floor++){
+            const kind=run.len<1.65||pitch<2.15?'blank':!floor&&market&&run.len>4?'store':'window';
+            const entry=Math.floor(bays/2);
+            if(!floor&&door&&u<entry+1&&v>entry){
+              // Only the centre bay contains a door, even on a long elevation.
+              if(u<entry)panel(0,pitch,pitch,kind,u,entry);
+              panel(0,pitch,pitch,'door',Math.max(u,entry),Math.min(v,entry+1));
+              if(v>entry+1)panel(0,pitch,pitch,kind,entry+1,v);
+            }else panel(floor*pitch,(floor+1)*pitch,(floor+1)*pitch,kind);
+          }
+          panel(count*pitch,y,yy,'blank');
+          if(len>.1&&Math.hypot(x+280,z-150)<390){
+            trim.beam(x,base+y,z,xx,base+yy,zz,.29,.22,stone);
+            if((market||landmark)&&count>1)
+              trim.beam(x,base+pitch,z,xx,base+pitch,zz,.26,.18,stone);
+            if(market&&run.len>4&&count){
+              trim.beam(x,base+pitch*.78,z,xx,base+pitch*.78,zz,1.65,.16,0x264440);
+              trim.beam(x,base+pitch*.72,z,xx,base+pitch*.72,zz,1.69,.18,0x1f3939);
+            }
+          }
         }
       }
     }
@@ -170,7 +278,7 @@ function buildings(group){
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    if(map)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    if(points===wp)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     geo.setIndex(indices);geo.computeVertexNormals();
     mesh(group,name,geo,new T.MeshStandardMaterial({vertexColors:true,map,side:T.DoubleSide,roughness:.82}));
   }
@@ -181,7 +289,12 @@ function grove(group){
   const stations=[],close=[];
   for(let i=0;i<survey.trees.length;i+=4){
     const x=survey.trees[i],z=survey.trees[i+1],h=survey.trees[i+3]/10;
-    const place=[x,heightAt(x,z),z,h];
+    // A canopy peak may overhang the bridge. Keep the original survey
+    // point, but anchor the inferred trunk clear of the walking surface.
+    const offset=(x+222)*.908-(z-46)*.418;
+    const shift=z>=45&&z<=79&&Math.abs(offset)<4.2?(offset<0?-4.2:4.2)-offset:0;
+    const ax=x+.908*shift,az=z-.418*shift;
+    const place=[ax,heightAt(ax,az),az,h,survey.crownRadii[i/4]/10];
     if(Math.hypot(x+122,z-433)<125||Math.hypot(x+207,z-49)<70)close.push(place);
     else stations.push(place);
   }
@@ -222,10 +335,10 @@ function grove(group){
     const m=new T.InstancedMesh(leaves,canopyMaterial,batch.length);
     const stems=new T.InstancedMesh(trunk,woodMaterial,batch.length);
     m.name='Canopy peaks · USGS 3DEP';stems.name='Village canopy trunks';
-    batch.forEach(([x,y,z,h],i)=>{
+    batch.forEach(([x,y,z,h,r],i)=>{
       o.position.set(x,y-.3,z);o.scale.setScalar(h);o.updateMatrix();stems.setMatrixAt(i,o.matrix);
       o.rotation.y=x*1.37;
-      o.position.set(x,y+h*.65,z);o.scale.set(.50*h,.44*h,.50*h);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+      o.position.set(x,y+h*.65,z);o.scale.set(1.55*r,.44*h,1.55*r);o.updateMatrix();m.setMatrixAt(i,o.matrix);
       m.setColorAt(i,tint.setHSL(.17+.13*Math.sin(x),.25,.83+.08*Math.sin(z),'srgb'));
     });
     m.castShadow=m.receiveShadow=true;group.add(m,stems);
@@ -233,8 +346,8 @@ function grove(group){
   const {wood:twigs,leaves:crown}=speciesTemplates().oakLite;
   for(const [geo,mat] of [[twigs,barkMaterial()],[crown,botanicalMaterial('oak')]]){
     const m=new T.InstancedMesh(geo,mat,close.length);m.name='Rose Run and Main Street planting';
-    close.forEach(([x,y,z,h],i)=>{
-      o.position.set(x,y-.16,z);o.scale.setScalar(h);o.rotation.y=x*.828;o.updateMatrix();m.setMatrixAt(i,o.matrix);
+    close.forEach(([x,y,z,h,r=.4*h],i)=>{
+      o.position.set(x,y-.16,z);o.scale.set(r/.4,h,r/.4);o.rotation.y=x*.828;o.updateMatrix();m.setMatrixAt(i,o.matrix);
     });
     m.castShadow=m.receiveShadow=true;group.add(m);
   }
@@ -278,11 +391,30 @@ function landmarks(group){
   const deckY=Math.max(heightAt(-218,47),heightAt(-206,80))+.4;
   for(let i=0;i<26;i++){
     const z=46+i*1.26,x=-222+(z-46)*.46;
-    b.add(x,deckY,z,5.8,.27,1.39,0xb09272,.431);
+    const span=Math.hypot(1.26,1.26*.46);
+    b.add(x,deckY-.04,z,5.8,.21,span,0x4c3a29,.431);
+    for(let j=-2;j<=2;j++){
+      b.add(x+j*.46*1.26/5,deckY+.1,z+j*1.26/5,5.8,.07,span/5-.012,
+        [0xb69370,0xa88464,0xbd9d79,0xb08d6b][(i*5+j+2)%4],.431);
+    }
     for(const sign of [-1,1]){
-      b.add(x+sign*2.5,deckY+1.13,z-sign*1.15,.11,.09,1.42,0x41464a,.431);
+      const px=x+sign*2.5,pz=z-sign*1.15;
+      b.add(px,deckY+1.13,pz,.11,.09,span,0x41464a,.431);
+      b.add(px,deckY+1.2,pz,.15,.055,span,wood,.431);
+      for(const dy of [.31,.52,.73,.94])b.add(px,deckY+dy,pz,.023,.023,span,0x647680,.431);
+      b.add(px,deckY-.22,pz,.27,.32,span,0x45483e,.431);
+      if(i%5===0){
+        const ground=heightAt(px,pz)-.45;
+        b.add(px,(ground+deckY)/2,pz,.47,deckY-ground,.47,0x66523e,.431);
+      }
       b.add(x+sign*2.5,deckY+.6,z-sign*1.15,.085,1.18,.085,0x41464a,.431);
     }
+  }
+  // Return to grade on both banks, with a shallow timber ramp.
+  for(const sign of [-1,1]){
+    const z=sign<0?45.37:78.13,x=-222+(z-46)*.46;
+    const end=z+sign*(sign<0?19:6),ex=-222+(end-46)*.46;
+    b.beam(x,deckY,z,ex,heightAt(ex,end),end,5.8,.27,0xad896a);
   }
   b.draw('Market Square library · Hinson Amphitheater · Rose Run crossing');
 }

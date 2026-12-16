@@ -29,7 +29,7 @@ def finish(name, rgb, rough, metal, light=0):
 
 
 finish("Titanium", (.176, .228, .337), .207, .805)
-finish("Laminate", (.012, .037, .063), .14, .30)
+finish("Laminate", (.003, .012, .022), .09, .42)
 finish("Gasket", (.012, .016, .023), .61, .12)
 finish("Steel", (.13, .155, .198), .38, .66)
 finish("Warm", (1, .53, .09), .28, .18, .85)
@@ -39,8 +39,9 @@ finish("Rubber", (.018, .019, .022), .86, 0)
 finish("Alloy", (.29, .35, .45), .19, .87)
 
 finish("Rim", (.045, .062, .082), .29, .7)
+finish("Cabin", (1, .505, .093), .36, .11, 3.8)
 finish("Canopy", (.008, .016, .032), .11, .23)
-finish("Rail", (.001, .392, .97), .19, .22, 2.13)
+finish("Rail", (.001, .309, .78), .19, .22, 1.62)
 
 
 # Batch faces by finish under each moving joint before export.
@@ -121,6 +122,12 @@ def disc(mat, x, y, z, radius, height, n=16):
                 for i in range(n)] for h in [-height/2, height/2]])
 
 
+def lens(mat, x, y, z, profile, n=16):
+    """Front-facing revolved shape, built from depth and radius pairs."""
+    loft(mat, [[(x+r*cos(i*2*pi/n), y+d, z-r*sin(i*2*pi/n))
+                for i in range(n)] for d,r in profile])
+
+
 def arches(mat, profile, axles, radius):
     # Insert wheel-arch points directly in the beltline. The cut-outs
     # are open below and the first 3 cm turn inward to form a rolled lip.
@@ -129,11 +136,18 @@ def arches(mat, profile, axles, radius):
         corners = rounded(height, w, front, back, r)
         left = []
         for y in sorted(axles, reverse=True):
+            # Keep the arch cheeks upright below the hub. The small
+            # haunch at either end lets the lower valance stay level.
+            opening = radius+.045
+            left.append((-w,y+opening+.017,height))
             for j in range(19):
                 angle = j*pi/18
-                arch = (radius+.045)*sin(angle)+radius
-                h = max(height, arch+(0 if row == 0 else .023))
-                left.append((-w, y+(radius+.045)*cos(angle), h))
+                arch = opening*sin(angle)+radius
+                h = max(height, arch+min(row,1)*.023+row*.009)
+                # Keep the outer lip nearly flush as the sill rolls under.
+                x = profile[2][1]-.003 if row == 1 else w
+                left.append((-x, y+opening*cos(angle), h))
+            left.append((-w,y-opening-.017,height))
         right = [(-x,y,z) for x,y,z in reversed(left)]
         loops.append(corners[:14]+left+corners[14:]+right)
     loft(mat, loops, False)
@@ -145,14 +159,17 @@ def wheels(root, axles, width, r, tire):
     def lathe(mat, profile, n=28, caps=False):
         loft(mat, [[(a*tire, r*b*cos(i*2*pi/n), r*b*sin(i*2*pi/n))
                     for i in range(n)] for a,b in profile], caps)
-    lathe("Rubber", [(-.49,.65),(-.5,.84),(-.44,.96),(-.32,1),(.32,1),(.44,.96),(.5,.84),(.49,.65)])
-    lathe("Steel", [(-.48,.65),(.25,.65)], caps=True)
+    lathe("Rubber", [(-.49,.65),(-.5,.84),(-.44,.96),(-.32,1),
+                     (-.17,1),(-.15,.975),(-.13,1),(.13,1),(.15,.975),(.17,1),
+                     (.32,1),(.44,.96),(.49,.87),(.5,.82),(.49,.65)])
+    lathe("Steel", [(-.49,.65),(.25,.65)], caps=True)
     lathe("Alloy", [(.24,.67),(.48,.68),(.50,.62),(.44,.61),(.32,.61)])
-    lathe("Alloy", [(.22,.19),(.47,.19),(.485,.15)], 16, caps=True)
+    lathe("Alloy", [(.22,.215),(.446,.215),(.474,.174)], 16, caps=True)
+    lathe("Rim", [(.467,.148),(.492,.122)], 16, caps=True)
     for i in range(8):
         a = i*pi/4
         loft("Rim", [[(s*tire, r*b*cos(a+k), r*b*sin(a+k))
-                         for b,k in [(.13,-.24),(.64,.03),(.64,.21),(.13,.20)]]
+                         for b,k in [(.13,-.23),(.64,.025),(.64,.27),(.13,.34)]]
                         for s in [.25,.44]], smooth=False)
     bake()
     # Shared wheel meshes, independent pivots, including in a raw GLB viewer.
@@ -186,7 +203,7 @@ def shuttle():
     box("Gasket",0,0,.45,1.51,5.57,.56,.26)
     box("Steel",0,0,.73,1.82,5.21,.12,.11)
     # The face dips below the side window sill to house the wipers.
-    band("Gasket",[(.945,1.044,2.982,-2.98,.66),(1.015,1.05,2.98,-2.97,.66)])
+    band("Gasket",[(.95,1.044,2.982,-2.98,.66),(1.015,1.05,2.98,-2.97,.66)])
     windshield=[(1.015,1.05,2.98,-2.97,.66),(1.51,1.05,2.945,-2.95,.66),
                 (1.94,1.031,2.84,-2.908,.66),(2.24,.991,2.70,-2.852,.66)]
     band("Laminate",windshield)
@@ -197,22 +214,36 @@ def shuttle():
     # Follow the roof curvature right down to the rolled shoulders.
     canopy=[(-.81,2.57),(-.63,2.662),(-.46,2.69),(0,2.698),
             (.46,2.69),(.63,2.662),(.81,2.57)]
-    for material,dz,half in [("Gasket",-.006,1.17),("Canopy",0,1.135)]:
+    for material,dz,half in [("Gasket",-.006,1.00),("Canopy",0,.956)]:
         loft(material,[[(x,.24+end*(half-max(abs(x)-.63,0)*.41),z+dz)
                         for x,z in canopy] for end in [-1,1]],False,True,False)
     for side in [-1,1]:
-        box("Gasket",side*.787,.24,2.563,.05,2.138,.04)
+        box("Gasket",side*.787,.24,2.563,.05,1.845,.04)
+        # Polished shoulder bands between the roof and upper side windows.
+        for y,span in [(-1.29,.465),(.24,.904),(1.476,.246)]:
+            loft("Canopy", [[(side*x,y+k*(span-dy),z) for k in [-1,1][::side]]
+                            for x,z,dy in [(.986,2.301,0),(.926,2.451,.009),
+                                           (.828,2.548,.035)]],
+                 False,True,False)
     # Black upper edge of the front console and an inset operator screen.
     box("Gasket",0,2.506,.857,1.81,.487,.218,.169)
     box("Steel",0,2.52,.985,1.69,.281,.074,.09)
     box("Canopy",0,2.38,1.067,.493,.104,.204,.04)
     for end in [-1,1]:
         box("Gasket",0,end*2.341,2.214,1.61,.182,.169,.082)
-    for x in [-.53, .53]:
-        box("Warm",x,2.43,2.225,.148,.023,.023)
-    for y in [1.51,-1.26]:
-        box("Steel",0,y,2.663,1.154,.018,.021)
-    box("Steel",0,.24,2.698,.019,2.27,.004)
+    # A front destination indicator, two corner markers and a lower blind.
+    box("Gasket",0,2.647,2.111,1.094,.105,.186,.037,tilt=-.067)
+    box("Cabin",0,2.715,2.098,.098,.025,.049)
+    box("Cabin",0,2.773,2.051,.074,.018,.032)
+    for x in [-.45, .45]:
+        box("Ice",x,2.714,2.095,.106,.023,.021)
+    box("Canopy",0,2.849,.906,1.186,.104,.412,.042)
+    box("Steel",0,2.911,.819,.068,.031,.168)
+    for side in [-1,1]:
+        # Wiper arms parked against the lower windscreen.
+        for z,w,y in [(1.094,.018,2.915),(1.127,.012,2.922)]:
+            box("Gasket",side*.272,y,z,.514,.015,w)
+    box("Steel",0,.24,2.698,.019,1.917,.004)
     box("Steel",0,-1.52,2.663,1.16,.55,.061,.09)
     for i in range(-3,4):
         box("Gasket",0,-1.52+i*.059,2.696,1,.035,.007)
@@ -225,14 +256,23 @@ def shuttle():
                        for a in [.746,.843]]
                 rings.append(blade[::side*end])
             loft("Ice" if end>0 else "Signal",rings,False,True,False)
-            x,y = side*.851,end*2.768
-            box("Steel",x,y,.462,.21,.135,.21,.059)
-            box("Ice" if end>0 else "Signal",x,y+end*.055,.464,.131,.07,.136,.033)
+            # The lamps wrap around the nose, aligned with the pillar light.
+            # Use a curved reveal instead of rectangular pods jutting out.
+            for mat,depth,arc,half in [("Steel",.008,.203,.125),
+                                       ("Gasket",.014,.171,.103),
+                                       ("Ice" if end>0 else "Signal",.020,.126,.081)]:
+                lamp=[]
+                for dz,spread in [(-1,.52),(-.67,.91),(.4,1),(1,.68)]:
+                    angles=[.797+spread*arc*k/3 for k in range(-3,4)]
+                    lamp.append([(side*(.405+(.645+depth)*cos(a)),
+                                  end*(2.342+(.645+depth)*sin(a)),.438+dz*half)
+                                 for a in angles][::side*end])
+                loft(mat,lamp,False,True,False)
             for z in [.29,.361,.432]:
                 box("Gasket",side*.515,end*2.967,z,.112,.032,.032)
             box("Gasket",side*.55,end*2.406,2.05,.084,.072,.388)
             box("Canopy",side*.55,end*2.43,1.875,.18,.11,.069)
-            box("Warm",side*.55,end*2.49,1.87,.104,.016,.034)
+            box("Cabin",side*.55,end*2.49,1.87,.104,.016,.034)
         box("Gasket",0,side*2.99,.383,.561,.014,.117)
         box("Ice" if side>0 else "Signal",0,side*2.998,.388,.33,.004,.065)
         for y in [-1.89,-1.16,-.56,.12,.82,1.55,2.22]:
@@ -243,12 +283,18 @@ def shuttle():
             for y in [1.12,1.86]:
                 box("Steel",side*.62,end*y,1.04,.5,.64,.12,.057)
                 box("Steel",side*.83,end*y,1.34,.123,.64,.63,.048)
-                box("Warm",side*.764,end*y,1.58,.013,.46,.02)
+                box("Cabin",side*.764,end*y,1.58,.013,.46,.02)
             disc("Warm",side*.735,end*.76,1.514,.016,1.49,10)
             box("Gasket",side*1.048,end*.81,.591,.013,.019,.705)
         box("Steel",side*1.043,0,.561,.017,1.58,.69)
+        box("Gasket",side*1.053,.12,.563,.003,.014,.687)
+        box("Warm",side*1.053,0,.208,.006,1.512,.024)
+        # Luminous seat-back trim and suspended cabin lights seen through glass.
+        for y in [-1.545,-.905,.457,1.177,1.865]:
+            box("Cabin",side*.957,y,2.103,.027,.448,.044)
+            box("Cabin",side*.937,y,1.166,.029,.424,.019)
         box("Gasket",side*1.042,0,.217,.015,1.65,.062)
-        box("Warm",side*1.051,.12,.543,.01,.087,.533)
+        box("Warm",side*1.051,.12,.518,.01,.119,.372)
         box("Warm",side*.744,0,2.232,.037,4,.025)
         for y in [-1.605,1.097]:
             box("Warm",side*.81,y,1.821,.023,.034,.579)
@@ -268,7 +314,16 @@ def freight():
     box("Steel",0,-1.446,1.074,2.50,7.106,.098,.036)
     for side in [-1,1]:
         box("Steel",side*1.202,0,.696,.084,4.42,.564,.04)
-        box("Rail",side*1.247,0,.885,.006,3.84,.061)
+        box("Gasket",side*1.246,0,.869,.004,4.208,.143)
+        box("Rail",side*1.249,0,.877,.002,3.984,.049)
+        for y in [-1.937,1.937]:
+            box("Steel",side*1.246,y,.602,.006,.351,.33)
+            box("Canopy",side*1.249,y,.602,.001,.262,.253)
+            box("Alloy",side*1.2495,y,.662,.001,.132,.025)
+        # Load-body seam and contrasting corner protection.
+        box("Steel",side*1.247,-1.445,3.388,.004,6.885,.072)
+        box("Gasket",side*1.247,-1.445,1.214,.004,6.872,.019)
+        box("Gasket",side*1.186,2.145,2.262,.098,.076,2.346)
         for y in [-1.432,1.433]:
             box("Gasket",side*1.246,y,.651,.006,.025,.373)
         for y in [-4.866,1.978]:
@@ -283,9 +338,14 @@ def freight():
         box("Signal",side*1.072,-4.98,.87,.261,.031,.114)
     # Panel latches and joints along the loading face.
     for i in range(13):
-        box("Steel",0,-4.995,1.184+i*.18,2.27,.01,.016)
+        box("Steel",0,-4.992,1.184+i*.18,2.27,.009,.016)
     for x in [-.71,.71]:
-        box("Alloy",x,-4.992,2.211,.038,.016,2.087)
+        box("Alloy",x,-4.992,2.211,.038,.015,2.087)
+        for z in [1.272,2.297,3.172]:
+            box("Gasket",x,-4.993,z,.091,.014,.056)
+        box("Alloy",x*.796,-4.993,1.381,.325,.014,.041)
+        box("Warm",x*1.395,-4.993,1.114,.201,.014,.037)
+    box("Gasket",0,-4.993,2.276,.016,.014,2.291)
     box("Steel",0,-4.865,.513,2.43,.24,.152,.04)
     arches("Titanium",[(.248,1.18,4.935,2.197,.21),(.342,1.232,4.969,2.178,.208),
                        (1.12,1.25,4.964,2.178,.19),(1.46,1.249,4.943,2.178,.19)],[3],.462)
@@ -294,27 +354,52 @@ def freight():
     band("Titanium",[(2.595,1.187,4.683,2.178,.19),(2.916,1.165,4.507,2.18,.205),
                      (3.169,1.138,4.211,2.184,.214),(3.376,1.071,3.731,2.184,.217),
                      (3.438,.985,3.249,2.194,.207)],True)
-    box("Gasket",0,3.177,3.398,1.054,.713,.138,.066)
-    box("Steel",0,3.144,3.465,1.065,.621,.063,.025)
-    box("Gasket",0,4.956,.73,1.57,.08,.82,.035)
+    # Rolled roof intake from CF-09, with a dark recessed mouth.
+    band("Gasket",[(3.275,.574,3.843,2.752,.109),
+                   (3.406,.545,3.746,2.782,.091),
+                   (3.459,.538,3.689,2.802,.068)],True)
+    band("Alloy",[(3.437,.562,3.726,2.782,.079),
+                  (3.464,.557,3.701,2.786,.074),
+                  (3.497,.496,3.578,2.839,.067)],True)
+    box("Canopy",0,3.777,3.407,.872,.044,.071,tilt=-.085)
+    box("Alloy",0,4.637,2.715,.201,.02,.061,tilt=-.035)
+    # Closing the cab corners preserves a dark lip above the grille.
+    band("Gasket",[(1.403,1.25,4.956,2.178,.193),(1.46,1.25,4.951,2.178,.193)])
+    box("Steel",0,4.936,.29,2.094,.112,.091,.054)
+    box("Gasket",0,4.953,.73,1.473,.08,.82,.035)
     for i in range(4):
-        box("Steel",0,4.993,.443+i*.162,1.445,.014,.043)
-    box("Alloy",0,4.95,1.267,.31,.037,.073)
+        box("Steel",0,4.993,.443+i*.162,1.265+i*.044,.014,.049)
+    box("Alloy",0,4.967,1.267,.31,.037,.073)
+    box("Warm",0,4.987,1.267,.142,.009,.036)
     for side in [-1,1]:
         box("Gasket",side*.957,4.881,.703,.375,.223,.392,.09)
-        box("Ice",side*.957,4.973,.701,.233,.053,.164,.024)
-        box("Warm",side*1.104,4.96,.726,.044,.074,.14)
+        # CF-09 triangular blue lamp beneath an upright camera pod.
+        for mat,w,d,y in [("Rail",.169,.097,4.996),("Ice",.121,.064,4.999)]:
+            loft(mat,[[(side*(.957+k*half),y,z) for k in [1,-1][::side]]
+                      for z,half in [(.699-d,w),(.699,w*.876),(.699+d,w*.419)]],
+                 False,False,False)
+        box("Warm",side*1.133,4.96,.726,.036,.074,.109)
+        # Continue the silver A-pillar around the swept windshield edge.
+        loft("Alloy", [[(side*(w-r+(r+.006)*cos(a)),f-r+(r+.006)*sin(a),z)
+                         for a in [.427,.604,.781][::side]]
+                       for z,w,f,r in [(1.46,1.243,4.943,.19),(2.115,1.219,4.831,.192),
+                                       (2.595,1.18,4.683,.19),(2.916,1.165,4.507,.205),
+                                       (3.169,1.138,4.211,.214),(3.376,1.071,3.731,.217)]],
+             False,True,False)
         box("Ice",side*.521,4.711,2.581,.101,.038,.046)
         # Cab door trailing panel and the rising lower edge of side glass.
         for z0,z1,w0,w1,y0,y1 in [(1.46,2.115,1.25,1.23,4.61,3.31),(2.115,2.595,1.23,1.188,3.31,3.31)]:
             loft("Titanium", [[(side*w,y,z) for y in [2.34,front][::side]]
                               for z,w,front in [(z0,w0,y0),(z1,w1,y1)]],False,True,False)
         box("Steel",side*1.237,3.18,1.75,.025,.15,.037)
+        loft("Alloy", [[(side*w,y+dy,z) for dy in [-.075,.005][::side]]
+                       for z,w,y in [(1.46,1.25,4.61),(2.115,1.234,3.31)]],
+             False,False,False)
         box("Gasket",side*1.248,2.492,1.095,.004,.022,1.14)
         for i in range(3):
             box("Gasket",side*1.248,2.81,1.425-i*.061,.004,.476,.024)
         box("Steel",side*1.203,4.687,2.186,.081,.21,.289,.033)
-        box("Rail",side*.956,4.989,.62,.243,.019,.049)
+        box("Rail",side*.956,4.988,.505,.276,.019,.019)
         box("Canopy",side*1.20,4.794,2.197,.072,.044,.132)
         box("Gasket",side*.89,4.98,.406,.484,.022,.052)
         box("Steel",side*1.192,4.585,2.05,.079,.084,1.16,tilt=-.265)
@@ -328,7 +413,19 @@ def freight():
 def rover():
     root=part("Gaia")
     axles=[.36,-.36]
+    # Battery service drawer with an inset centre plate, guarded corners
+    # and a finned compute housing under the front sensor bridge.
     box("Steel",0,0,.189,.49,1.128,.227,.058)
+    box("Gasket",0,0,.173,.541,.402,.157,.034)
+    box("Steel",0,0,.185,.577,.346,.147,.019)
+    for s in [-1,1]:
+        box("Gasket",s*.291,0,.18,.007,.292,.097)
+        for i in range(-3,4):
+            box("Titanium",s*.297,i*.036,.18,.007,.017,.073)
+        box("Alloy",s*.223,0,.095,.022,.454,.047)
+        box("Gasket",s*.306,.424,.243,.069,.138,.13,.014)
+        for i in range(4):
+            box("Steel",s*.336,.381+i*.028,.238,.021,.011,.084)
     box("Titanium",0,0,.345,.756,1.166,.11,.052)
     box("Gasket",0,0,.411,.731,1.09,.032,.015)
     box("Steel",0,-.105,.462,.67,.78,.113,.054)
@@ -338,16 +435,53 @@ def rover():
         box("Titanium",0,-.105+s*.37,.553,.595,.033,.122,.014)
         box("Gasket",0,s*.56,.24,.465,.08,.084,.03)
         box("Ice" if s>0 else "Signal",0,s*.583,.351,.271,.014,.022)
-        box("Warm",s*.382,-.105,.347,.008,.535,.024)
+        box("Gasket",s*.378,-.105,.347,.01,.557,.039)
+        box("Warm",s*.384,-.105,.347,.004,.511,.013)
+        # Captured hand grips, retaining clips and stacked crate lip.
+        box("Gasket",s*.327,-.105,.561,.008,.162,.05,.003)
+        box("Alloy",s*.337,-.105,.581,.027,.169,.011,.005)
+        box("Alloy",s*.311,-.105,.615,.046,.774,.013,.006)
+        box("Alloy",0,-.105+s*.37,.614,.599,.042,.012,.005)
+        for y in [-.389,.177]:
+            box("Gasket",s*.334,y,.498,.031,.058,.067,.008)
+            box("Alloy",s*.345,y,.507,.018,.035,.044,.007)
+            disc("Steel",s*.344,y,.427,.011,.013,8)
+        for y in [-.51,.51]:
+            disc("Gasket",s*.31,y,.427,.009,.004,8)
+        box("Steel",s*.197,.583,.349,.015,.013,.049)
+        lens("Gasket",s*.264,.581,.35,[(-.011,.02),(.006,.018)])
+        lens("Laminate",s*.264,.587,.35,[(-.003,.014),(.002,.011)])
     for i in range(-1,2):
         box("Gasket",0,-.105+i*.175,.556,.58,.009,.094)
+    for j in [-1,1]:
+        box("Gasket",j*.094,-.105,.556,.007,.708,.094)
+    for i in range(-4,5):
+        box("Gasket",0,.565,.151+i*.009,.283,.007,.004)
+    # Recessed service panel and charge state on the trailing face.
+    box("Gasket",0,-.566,.149,.324,.009,.074)
+    box("Steel",-.055,-.571,.149,.179,.007,.054)
+    for i in range(4):
+        box("Warm",.056+i*.027,-.572,.15,.018,.004,.025)
+    for side in [-1,1]:
+        box("Steel",side*.194,-.596,.24,.031,.006,.059)
     box("Gasket",0,.435,.461,.453,.183,.113,.044)
     for s in [-1,1]:
-        box("Laminate",s*.134,.526,.467,.076,.015,.063)
+        lens("Steel",s*.134,.526,.467,[(-.003,.044),(.011,.042),(.018,.037)])
+        lens("Gasket",s*.134,.544,.467,[(-.001,.034),(.001,.03)])
+        lens("Laminate",s*.134,.546,.467,[(-.002,.028),(.005,.023),(.008,.014)])
+        lens("Ice",s*.052,.526,.468,[(0,.005),(.002,.005)],10)
     disc("Steel",0,.434,.539,.056,.063)
-    disc("Laminate",0,.434,.592,.092,.055)
-    disc("Titanium",0,.434,.634,.094,.032)
-    disc("Signal",.27,.425,.456,.037,.064)
+    disc("Gasket",0,.434,.567,.095,.021,24)
+    disc("Laminate",0,.434,.592,.092,.055,24)
+    disc("Steel",0,.434,.617,.094,.007,24)
+    for i in range(4):
+        a=i*pi/2
+        disc("Steel",.064*cos(a),.434+.064*sin(a),.648,.006,.004,8)
+    disc("Titanium",0,.434,.633,.094,.029,24)
+    disc("Alloy",0,.434,.648,.038,.003)
+    disc("Warm",.27,.425,.435,.046,.017)
+    disc("Gasket",.27,.425,.453,.021,.021)
+    disc("Signal",.27,.425,.47,.036,.023)
     bake()
     wheels(root,axles,.40,.143,.125)
 

@@ -16,6 +16,22 @@ const chair=(k,x,z,angle=0,finish='fabric')=>{const s=k.parts.length;
 
 // Each unit: footprint half-extents [hx,hz], grid pitch [px,pz] and a builder.
 export const UNITS={
+ vaultCabinets:{half:[.96,.6],pitch:[4.35,2.65],build(k,x,z){
+  k.box('vault plinth','graphite',x,.145,z,1.84,.17,1.02,0);
+  for(const dx of [-.45,.45]){
+   k.box('vault cabinet','steel',x+dx,1.32,z,.87,2.18,.93,.018);
+   for(const side of [-1,1]){
+    k.box('vault cabinet face','graphite',x+dx,1.32,z+side*.47,.78,2.06,.025,0);
+    for(let i=0;i<6;i++){
+     const y=.53+i*.31;
+     k.box('media drawer','slate',x+dx,y,z+side*.49,.72,.27,.023,0);
+     k.box('media drawer pull','steel',x+dx,y,z+side*.52,.27,.03,.04,0);
+     k.box('drawer indicator','blue',x+dx+.27,y,z+side*.51,.04,.04,.012,0);
+    }
+   }
+  }
+ }},
+
  pod:{half:[1.95,1.75],pitch:[4.6,4.4],build(k,x,z){
   for(const dx of [-.92,.92]){desk(k,x+dx,z-.45);const s=k.parts.length;desk(k,x+dx,z+.45);rotateFrom(k,s,x+dx,z+.45,Math.PI);}
   k.box('desk screen divider','fabric',x,1.02,z,3.6,.42,.03,.01);k.box('divider rail','graphite',x,1.235,z,3.6,.015,.04,.004);}},
@@ -85,6 +101,7 @@ export const UNITS={
 // accessible-home mock-up) stay open by design.
 export function populationUnit(kind,name=''){
  const n=name.toLowerCase();
+ if(/^(cold storage vault|restricted storage|faraday suite)$/.test(n))return 'vaultCabinets';
  if(/\bprint|bioprint|electronics bench/.test(n)||kind==='fabrication')return 'printers';
  if(/machine|tool room|integration|maintenance|drone|vehicle|inspection|hardware|rework|workshop/.test(n)||['industrial','maintenance'].includes(kind))return 'workbench';
  if(kind==='textiles')return 'sewing';
@@ -103,8 +120,8 @@ export function populationUnit(kind,name=''){
 
 // Fill the free floor of a large room (room-local frame: door at z=0, x across).
 export function populateLargeRoom(k,r,kind,{minArea=250,maxUnits=16,vertexBudget=180000}={}){
- if(r.fitout?.technical||r.w*r.d<minArea)return 0;
- const id=populationUnit(kind,r.name);if(!id)return 0;
+ const id=populationUnit(kind,r.name);
+ if(!id||r.fitout?.technical||r.w*r.d<(id==='vaultCabinets'?120:minArea))return 0;
  const unit=UNITS[id],[hx,hz]=unit.half,[px,pz]=unit.pitch;
  const taken=[],box=new T.Box3();
  for(const m of k.parts){if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();m.updateMatrix();box.copy(m.geometry.boundingBox).applyMatrix4(m.matrix);if(box.min.y<2.2)taken.push([box.min.x-.8,box.max.x+.8,box.min.z-.8,box.max.z+.8]);}

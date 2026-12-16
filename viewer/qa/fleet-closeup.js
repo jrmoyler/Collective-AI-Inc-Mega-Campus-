@@ -16,6 +16,12 @@ const fleets=createFleets([{curve,width:12}],await preloadFleetModels());scene.a
 const camera=new T.PerspectiveCamera(Number(q.get('fov')||35),innerWidth/innerHeight,.05,5000);
 fleets.update(t);
 const target=fleets.root.children.filter(o=>o.name===subject)[index];
+// The stations rest on the actual CF-09 energy infrastructure, 25 cm
+// above grade. Include the same inductive pad and service aisle for QA.
+if(subject==='M1 · maintenance'||subject==='M1 · docked'){
+ const {createEnergyInfrastructure}=await import('../campus/energy-infrastructure.js');
+ scene.add(createEnergyInfrastructure().root);
+}
 const p=target.position.clone();if(subject.includes('drone')){camera.position.set(p.x+Math.sin(az)*dist,p.y+h,p.z+Math.cos(az)*dist);}else camera.position.set(p.x+Math.sin(az+target.rotation.y)*dist,h,p.z+Math.cos(az+target.rotation.y)*dist);
 const look=p.clone();look.y+=Number(q.get('ly')||(subject==='pedestrian'||subject==='android'?1:1.2));camera.lookAt(look);
 sun.target.position.copy(p);scene.add(sun.target);sun.position.copy(p).add(new T.Vector3(40,60,25));

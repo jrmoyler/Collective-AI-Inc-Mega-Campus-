@@ -317,7 +317,7 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
   scale();canvas.addEventListener('pointerdown',onPointerDown);canvas.addEventListener?.('pointerup',onPointerUp);window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKeyUp);window.addEventListener('resize',resize);window.addEventListener('blur',blur);
   build(initialFloor);
   engine.runRenderLoop(()=>{
-   if(!scene||disposed||contextLost||document.hidden)return;
+   if(!scene||disposed||contextLost||document.hidden||document.querySelector?.('#plan-dialog')?.open)return;
    try{
     // A dropped frame should not slow the entire walk. Keep each manual
     // step below the visitor diameter, even after an interrupted frame.

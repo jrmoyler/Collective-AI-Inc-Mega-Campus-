@@ -14,6 +14,20 @@ In the first row, the four batteries absorb 19.75 kW. In the last row, they supp
 | --- | --- |
 | ![Four residential meters feeding the campus](neighborhood.jpg) | ![County buildings near Market Square](town-market.jpg) |
 
+## Village Center
+
+The 683 building footprints come from Franklin County. Lidar supports 679 roof profiles. Four buildings use inferred roof geometry. The aerial view continues beyond the modeled sector with regional imagery. The Rose Run view follows the pedestrian bridge beneath the tree canopy.
+
+| Town center | Rose Run crossing |
+| --- | --- |
+| ![Survey and surrounding streets](town-city.jpg) | ![Bridge deck and railing](town-rose.jpg) |
+| **Library** | **Arts district** |
+| ![Columned library entrance](town-library.jpg) | ![Hinson Amphitheater and performance lawn](town-arts.jpg) |
+
+## Campus connection
+
+The [Terra Axis exhibit](terra-axis.jpg) is one of five on campus. The four New Albany lots have their own simulated residential meters. The campus exhibits do not add duplicate meters.
+
 | Intertie during an outage | Campus battery bank |
 | --- | --- |
 | ![Disconnected supply](outage.jpg) | ![Storage enclosures](storage.jpg) |

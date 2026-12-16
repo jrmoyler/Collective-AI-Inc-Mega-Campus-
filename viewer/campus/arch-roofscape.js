@@ -152,7 +152,8 @@ function absorb(root,group){
 // Preserve the Prism observatory, Vault wings, creator terraces, drone ports,
 // and Eden grow towers. The library's central circle is a glazed reading atrium.
 const reservedRoofs=new Set([1,3,6,9,11]);
-const serviceLevels={13:26,14:24,15:25,16:17,17:26,18:30,19:34,22:23,23:23,24:23};
+// Keep the exposed clinical bridge and lower seminar terrace clear.
+const serviceLevels={12:32,13:26,14:24,15:25,16:17,17:26,18:30,19:34,22:23,23:23,24:23,33:26};
 export function planRoofscape(root,{id,w=Infinity,d=Infinity,limit=2}={}){
  if(reservedRoofs.has(id))return [];
  const plan=[];

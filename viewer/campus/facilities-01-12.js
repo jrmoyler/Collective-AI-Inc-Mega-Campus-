@@ -17,11 +17,11 @@ function duskLinked(material,scale){
 // Occupied floor finish: warm timber/terrazzo under architectural lighting.
 // 1 m jointed stone/terrazzo tiles (shared limestone texture at a coarser repeat).
 const floorMap=materials.stone.map?.clone();if(floorMap){floorMap.repeat.set(.25,.25);floorMap.needsUpdate=true;}
-const litFloor=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit interior floor',color:0x6e5a45,map:floorMap||null,roughness:.5,metalness:.02,emissive:0xffa24c}),.10);
+const litFloor=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit interior floor',color:0x6e5a45,map:floorMap||null,roughness:.5,metalness:.02,emissive:0xffcd92}),.047);
 // Warm lit rear partitions and ceiling coffers seen through the glazing.
 // Office floors behind tinted curtain walls read cooler with warm light pools.
-const litFloorCool=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit office floor',color:0x6c6e74,map:floorMap||null,roughness:.55,metalness:.05,emissive:0xffae5a}),.09);
-const litWall=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit interior wall',color:0xc9a57a,roughness:.7,emissive:0xffb466}),.22);
+const litFloorCool=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit office floor',color:0x6c6e74,map:floorMap||null,roughness:.55,metalness:.05,emissive:0xb9d8fb}),.045);
+const litWall=duskLinked(new T.MeshStandardMaterial({name:'Atlas lit interior wall',color:0x8c8275,roughness:.7,emissive:0xffd299}),.115);
 // Blue tinted curtain wall used by the crystalline HQ tower.
 const blueCurtain=new T.MeshStandardMaterial({name:'Atlas blue curtain glass',color:0x3f7fc8,metalness:.3,roughness:.07,transparent:true,opacity:.56,depthWrite:false,side:T.DoubleSide,envMapIntensity:1.5});
 // Amber knowledge-core glazing (CF-04): warm tinted glass lit from within.
@@ -74,14 +74,30 @@ const convex=p=>{let sgn=0;for(let i=0;i<p.length;i++){const a=p[i],c=p[(i+1)%p.
 function litCore(b,p,y,fh,q=null){
  const xs=p.map(q=>q[0]),zs=p.map(q=>q[1]);if(!q&&(fh<3||Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...zs)-Math.min(...zs))<17||!convex(p)))return;
  q ||= inset(p,5.5);const sense=winding(q),wh=Math.min(3.1,fh-.9);
- for(let i=0;i<q.length;i++){const a=q[i],c=q[(i+1)%q.length],dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz);if(l<.3)continue;b.pane(litWall,(a[0]+c[0])/2,y+wh/2,(a[1]+c[1])/2,l,wh,-Math.atan2(dz,dx)+(sense>0?Math.PI:0));}
+ for(let i=0;i<q.length;i++){
+  const a=q[i],c=q[(i+1)%q.length],dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz);
+  if(l<.3)continue;
+  // Alternate lit rooms and recessed dark doorways, instead of an unbroken
+  // orange back wall across the full length of each occupied elevation.
+  const yaw=-Math.atan2(dz,dx)+(sense>0?Math.PI:0),count=Math.max(1,Math.floor(l/7.5));
+  for(let j=0;j<count;j++){
+   const t=(j+.5)/count,roomX=a[0]+dx*t,roomZ=a[1]+dz*t;
+   const opening=count>1?1.35:0;
+   b.pane(litWall,roomX,y+wh/2,roomZ,l/count-opening,wh,yaw);
+   if(opening){
+    const xt=a[0]+dx*(j+1)/count,zt=a[1]+dz*(j+1)/count;
+    b.box('dark',xt,y+wh/2,zt,opening,wh,.24,yaw);
+    b.box('warm',xt,y+wh*.86,zt,opening-.15,.065,.29,yaw);
+   }
+  }
+ }
 }
-function shell(b,p,y,h,levels,{skin='dark',bay=3.2,opaque=[],roof=true,glass='glazing',mullion='dark',fin=0,floor=litFloor,band=.42,hole=null,core=true}={}){
+function shell(b,p,y,h,levels,{skin='dark',bay=3.2,opaque=[],roof=true,glass='glazing',mullion='dark',fin=0,floor=litFloor,band=.42,hole=null,core=true,reuseDeck=false}={}){
  const fh=h/levels,holes=hole?[hole]:[];
  if(!hole)(b.occupiedLevels ||= []).push({points:p,y,height:h,levels});
  // A shell stacked on another roof starts 4 cm higher and finishes 3 cm above that
  // roof's 32 cm plate, so neither soffits nor floor finishes coincide.
- for(let i=0;i<levels;i++){const stacked=i===0&&y>0;plate(b,stacked?inset(p,.07):p,y+i*fh+(stacked?.04:0),stacked?.31:.26,floor,holes);perimeter(b,p,y+i*fh+.26,fh-.26,{skin,bay,opaque,glass,mullion,fin,band});if(hole)perimeter(b,hole,y+i*fh+.26,fh-.26,{skin,bay,glass,mullion,fin,band,inward:true});else if(core)litCore(b,p,y+i*fh+(i===0&&y>0?.35:.26),fh-.26);
+ for(let i=0;i<levels;i++){const stacked=i===0&&y>0;if(!reuseDeck||i>0)plate(b,stacked?inset(p,.07):p,y+i*fh+(stacked?.04:0),stacked?.31:.26,floor,holes);perimeter(b,p,y+i*fh+.26,fh-.26,{skin,bay,opaque,glass,mullion,fin,band});if(hole)perimeter(b,hole,y+i*fh+.26,fh-.26,{skin,bay,glass,mullion,fin,band,inward:true});else if(core)litCore(b,p,y+i*fh+(i===0&&y>0?.35:.26),fh-.26);
   // Ring plans: a lit corridor wall 3.5 m outside the court glazing faces the outer facade.
   if(hole&&core)litCore(b,p,y+i*fh+.26,fh-.26,inset(hole,-3.5));}
  if(!roof)return;
@@ -198,6 +214,16 @@ const builders={
  }
  b.box(blueCurtain,w*.045,(cb+10.25)/2,d*.422,w*.10,cb-10.25,.08);
  for(const t of [.022,.045,.068])b.box('warm',t*w,(cb+10.25)/2,d*.425,.09,cb-10.25,.12);
+ // Sapphire ribbed return and deep vertical seams on the tower spine.
+ for(let i=0;i<6;i++){
+  const x=w*(-.438+i*.018),base=h*.48;
+  b.box(i===0||i===5?'gold':'dark',x,(cb+base)/2,d*.398,.26,cb-base,.49);
+ }
+ for(const side of [-1,1])for(let i=0;i<5;i++){
+  const x=w*(-.16+side*.305),z=d*(-.35+.157*i),bottom=10.32;
+  b.box('dark',x,(cb+bottom)/2,z,.62,cb-bottom,.36);
+  b.box('gold',x+side*.34,(cb+bottom)/2,z,.08,cb-bottom,.10);
+ }
  // Separate the bright apex mark from the lower, printed brand monolith.
  brandPier(b,-w*.36,d*.41,w*.22,h*.48,{depth:1.4,logo:0});
  logoA(b,-w*.30,h*.785,d*.408,h*.092,0,'cyan');
@@ -315,6 +341,12 @@ const builders={
  // Raised entrance landing, direct-cooling cascade and contained pool.
  const landing=lower/2,steps=Math.ceil(landing/.18),run=steps*.30;
  for(let i=0;i<steps;i++){b.box('dark',-w*.20,(i+1)*landing/steps/2,front+run-i*.30,w*.25,(i+1)*landing/steps,.31);b.box('warm',-w*.20,(i+1)*landing/steps+.02,front+run-i*.30+.12,w*.25-.3,.035,.035);}
+ // Split the broad flight with rising handrails, returning into the landing.
+ for(const t of [-.119,-.039,.039,.119]){
+  const x=w*(-.20+t);
+  beam(b,[x,landing+1.04,front+.3],[x,1.04+landing/steps,front+run],.065,'steel');
+  for(let i=0;i<steps;i+=5)b.box('steel',x,(i+1)*landing/steps+.52,front+run-i*.30,.085,1.08,.085);
+ }
  logoA(b,-w*.40,h*.548,lintelZ+.58,h*.105,0,'gold');
  entry(b,-w*.20,front,w*.28,landing+.04);
  for(const x of [-w*.39,w*.02]){
@@ -336,6 +368,12 @@ const builders={
   for(let i=0;i<7;i++){const x=side*w*.265+(i-3)*w*.039+.4;b.box('gold',x,wingH*.48,d*.214,.09,wingH*.93,.30);}
   garden(b,side*w*.27,wingH+.35,-d*.09,w*.24,2.2);
   rail(b,wing,wingH+.33);
+  // Follow both curved ends with projecting brass screens set into a deep rim.
+  for(let i=0;i<10;i++){
+   const a=i*Math.PI/18,r=w*.13+.23,x=side*(w*.32+r*Math.cos(a)),z=d*.21-w*.13+r*Math.sin(a);
+   b.box('gold',x,wingH*.50,z,.15,wingH-.32,.54,side*(Math.PI/2-a));
+  }
+  edgeGlow(b,wing,wingH-.58,'warm',.26);
  }
  // Recessed secure core and raised center pavilion interrupt both rooflines.
  cylinderShell(b,0,-d*.17,w*.14,h*.46,1);
@@ -383,6 +421,14 @@ const builders={
   b.box('dark',x,y,d*.07,w*.08,.58,d*.15);
   for(const z of [0,d*.14])b.box('glazing',x,y+.88,z,w*.08,1.2,.06);
  }
+ // Crown the cylindrical stacks with the academy's radial skylight.
+ for(let i=0;i<24;i++){
+  const a=i*Math.PI/12;
+  beam(b,[w*.032*Math.cos(a),h*.96+1,-d*.08+w*.032*Math.sin(a)],
+    [w*.114*Math.cos(a),h*.96+.32,-d*.08+w*.114*Math.sin(a)],.08,'gold');
+ }
+ hoop(b,'gold',0,h*.96+1,-d*.08,w*.032,.15);
+ garden(b,0,h*.36+.38,d*.397,w*.37,1.95);
  // Right-hand dark monolith with the lit campus mark (reference front right).
  brandPier(b,w*.44,d*.40,w*.10,h*1.02,{depth:1.6,logo:.75});
  for(let level=0;level<4;level++){const y=level*h/4;office(b,-w*.31,y,0,5);for(let j=0;j<5;j++)b.box('copper',w*.27,y+.5+j*.2,-d*.04+j*2,w*.2,.4,1.2);}
@@ -398,6 +444,13 @@ const builders={
  for(const s of [-1,1])b.box('gold',-w*.24+s*w*.215,h*.66,-d*.37+.3,.12,h*.52,.12);
  for(let i=-2;i<=2;i++){beam(b,[-w*.45,h*.94,i*d*.1],[-w*.02,h*.94,i*d*.1],.09);for(let j=0;j<4;j++)b.box('warm',-w*.39+j*w*.10,h*.90,i*d*.1,.35,.25,.45);}
  shell(b,rect(w*.24,d*.30,w*.46,d*.25),h*.40,h*.22,1);office(b,w*.24,h*.40,d*.30,5);plantRoof(b,w*.26,h*.89+.3,-d*.12,w*.36,d*.5);entry(b,-w*.18,d*.45,w*.23);louver(b,-w*.30,0,d*.45,w*.12,h*.4);
+ // Dampened stage return wraps around the cutaway at the projection wall.
+ for(let j=0;j<9;j++){
+  const x=w*(-.44+j*.05);
+  b.box('dark',x,h*.97,d*.232,.37,h*.066,.47);
+  b.box('warm',x,h*.946,d*.236,.25,.16,.32);
+ }
+ for(let i=0;i<7;i++)b.box('gold',-w*.45+i*.48,h*.39,d*.47+.8,.12,h*.765,.3);
  // The long media fascia spans the front edge of the soundstage.
  brandPier(b,-w*.35,d*.47,w*.26,h*.78,{depth:1.4,logo:0});
  const icon=new T.TorusGeometry(4,.16,6,36);
@@ -424,6 +477,11 @@ const builders={
  // Terrace rails, planters and review desks sit on the actual roof of the tier below.
  for(const [y,z,td,gz,oz,tw] of [[h*.34,d*.34,d*.19,d*.40,d*.16,w*.91],[h*.65,d*.095,d*.26,d*.17,-d*.20,w*.83]]){rail(b,rect(0,z,tw,td),y+.36);garden(b,0,y+.35,gz,w*.70,2);office(b,0,y,oz,6);}
  office(b,-w*.21,h*.66,-d*.18,4);plantRoof(b,0,h+.3,-d*.24,w*.78,d*.36);
+ // Glazed corner review booth on the setback opens onto a planted loggia.
+ const booth=rounded(w*.20,-d*.021,w*.30,d*.195,1.45);
+ shell(b,booth,h*.65,h*.218,1,{core:false,bay:2.3,band:.66});
+ edgeGlow(b,booth,h*.868-.72,'gold',.25);
+ office(b,w*.20,h*.65+.28,-d*.05,4);
  // Projecting SIGNAL VELOCITY entrance block: dark angled fascia with gold edges.
  const fy=h*.34;b.box('dark',-w*.08,fy-1.4,d*.47,w*.56,2.6,1.2);for(const y of [fy-2.75,fy-.05])b.box('gold',-w*.08,y,d*.47+.1,w*.56,.12,1.2);
  for(const s of [-1,1])b.box('dark',-w*.08+s*w*.28,(fy-2.85)/2,d*.47,1.1,fy-2.85,1.2);
@@ -446,6 +504,14 @@ entry(b,w*.25,d*.46,w*.24);
  solar(b,w*.05,h*.70+.55,d*.31,w*.70,d*.20);
  // Full-height BINARY LOOM brand block at the front-left corner with gold hex mark.
  brandPier(b,-w*.30,d*.475,w*.34,h*1.02,{depth:1.8,logo:.42,hex:true,mark:'gold'});
+ // The cantilevered quality lab is framed on both sides of the glazing.
+ for(const x of [w*.07,w*.44])b.box('dark',x,h*.35,d*.466,.74,h*.7,.88);
+ b.box('dark',w*.255,h*.7,d*.466,w*.38,.9,.88);
+ for(let i=0;i<5;i++){
+  const z=d*(-.41+i*.198);
+  b.box('dark',w*.465,h*.35,z,.83,h*.7,.78);
+  b.box('gold',w*.465+.45,h*.35,z,.12,h*.695,.135);
+ }
  // Fluted reveals frame the broad foundry fascia above the prototype gallery.
  for(const side of [-1,1])for(let i=0;i<5;i++)b.box('copper',-w*.30+side*(w*.134+i*.47),h*.51,d*.475+1,.21,h,1.2);
  b.box('dark',w*.17,h*.35,d*.465,w*.58,.88,.84);
@@ -471,7 +537,18 @@ entry(b,w*.25,d*.46,w*.24);
  for(const x of [w*.08,w*.43])b.box('dark',x,h*.16,d*.444,.55,h*.32,.55);
  for(const x of [-w*.36,w*.36]){beam(b,[x,h*.69,-d*.42],[x,h*.69,d*.42],.23,'gold');for(let z=-d*.4;z<d*.45;z+=d*.2)b.box('steel',x,h*.345,z,.4,h*.69,.4);}
  for(const z of [-d*.2,d*.2]){b.box('gold',0,h*.70,z,w*.76,.8,1.3);beam(b,[0,h*.70,z],[0,h*.4,z],.06);cylinder(b,'dark',0,h*.38,z,.4,.6,.4,12);}
- for(let z=-d*.3;z<d*.4;z+=d*.2)for(const x of [-w*.2,w*.2]){machinery(b,x,0,z);b.box('gold',x, .10,z, w*.25,.10,d*.14);}
+ for(let z=-d*.3;z<d*.4;z+=d*.2)for(const x of [-w*.2,w*.2])machinery(b,x,.26,z);
+ // Heavy paired steel portal frames break up the tall glazed assembly shed.
+ for(const side of [-1,1])for(let j=0;j<=4;j++){
+  const x=side*w*.47,z=d*(-.45+j*.225);
+  b.box('dark',x,h*.415,z,.92,h*.83,.89);
+  b.box('steel',x+side*.52,h*.415,z,.20,h*.83,1.22);
+  if(j<4)for(const y of [.23,.69])b.box('dark',x,y*h,z+d*.1125,.58,.52,d*.225);
+ }
+ for(const x of [-w*.12,w*.08,w*.27,w*.465]){
+  b.box('dark',x,h*.414,d*.45,.82,h*.828,1.24);
+  b.box('gold',x,h*.414,d*.45+.69,.12,h*.828,.15);
+ }
  // ANIMUS PRIME / TITAN WORKS brand block with the lit campus mark.
  brandPier(b,-w*.29,d*.465,w*.32,h*.86,{depth:1.2,logo:.36,mark:'white'});
  for(const side of [-1,1])b.box('cyan',-w*.29+side*w*.157,h*.43,d*.465+.64,.095,h*.84,.08);
@@ -532,11 +609,26 @@ entry(b,w*.25,d*.46,w*.24);
   b.box('dark',fx,h*.47,fz,w*.30,h*.16,1.1,yaw);for(const y of [h*.39-.06,h*.55+.06])b.box('gold',fx,y,fz,w*.30,.12,1.12,yaw);
   const P=(u,v)=>[fx+nx*.75+Math.cos(yaw)*u,v,fz+nz*.75-Math.sin(yaw)*u],u0=-w*.115,s=h*.12;
   line(b,'gold',[P(u0-s*.42,h*.41+s),P(u0,h*.41)],s*.08);line(b,'gold',[P(u0+s*.42,h*.41+s),P(u0,h*.41)],s*.08);}
+ // Striped hardstands and sectional shutter blades on all five loading bays.
+ for(let k=-2;k<=2;k++){
+  const [x,z,yaw]=face(k*w*.13),nx=Math.sin(yaw),nz=Math.cos(yaw);
+  for(let i=1;i<=8;i++)b.box('steel',x+nx*.3,i*.52,z+nz*.3,w*.092,.065,.09,yaw);
+  for(const side of [-1,1]){
+   const edge=side*w*.05;
+   b.box('gold',x+nx*3.6+nz*edge,.225,z+nz*3.6-nx*edge,.14,.035,6,yaw);
+  }
+ }
  const [ex,ez]=face(-w*.36);
  entry(b,ex,ez+.25,w*.11);
 },
 10(b,{w,d,h}){
  shell(b,rect(0,0,w*.94,d*.9),0,h*.90,1,{skin:'dark',opaque:[0,1,3],bay:4,core:false,roof:false});
+ // Broad blank side panels in the infographics are folded rainscreen bays.
+ for(const side of [-1,1])for(let i=-8;i<=8;i++){
+  const z=i*d*.052;
+  b.box('steel',side*(w*.47+.28),h*.45,z,.32,h*.88,.13);
+  if(i%4===0)b.box('dark',side*(w*.47+.46),h*.45,z,.52,h*.90,.40);
+ }
  // The open warehouse cutaway exposes the racked materials library from above.
  plate(b,rect(0,0,w*.94,d*.9),h*.9,.32,'dark',[rect(-w*.035,-d*.068,w*.77,d*.60)]);
  for(let x=-w*.44;x<w*.45;x+=1.1)b.box('steel',x,h*.53,-d*.451-.22,.08,h*.74,.13);
@@ -613,6 +705,16 @@ entry(b,w*.25,d*.46,w*.24);
  }
  for(const [x,z,r,hh] of [[-.22,-.14,.20,1],[.23,-.12,.17,.83]]){
   hoop(b,'gold',x*w,h*hh+.34,z*d,r*w,.25);
+  // The crowns show radial glazed growing bays rather than opaque black lids.
+  const top=h*hh+.35,R=w*r;
+  cylinder(b,'glazing',x*w,top+.59,z*d,R*.93,1.18,R*.72,32);
+  cylinder(b,'leaf',x*w,top+.15,z*d,R*.83,.29,R*.83,32);
+  hoop(b,'steel',x*w,top+1.2,z*d,R*.72,.13);
+  for(let k=0;k<16;k++){
+   const a=k*Math.PI/8;
+   beam(b,[x*w+Math.cos(a)*R*.93,top,z*d+Math.sin(a)*R*.93],
+    [x*w+Math.cos(a)*R*.72,top+1.2,z*d+Math.sin(a)*R*.72],.095,'steel');
+  }
   for(let k=0;k<12;k++){
    const a=k*Math.PI/6;
    b.box('gold',w*(x+Math.cos(a)*r),h*hh*.5,d*z+Math.sin(a)*r*w,.24,h*hh,.24);
@@ -636,16 +738,31 @@ entry(b,w*.25,d*.46,w*.24);
  for(let i=0;i<5;i++)cylinder(b,'steel',-w*.18+i*3,h*.27,d*.11,1.1,3,1.1,16);entry(b,w*.17,d*.45,w*.20);
 },
 12(b,{w,d,h}){
- // One continuous pale sinuous loop of three occupied levels around a planted
+ // A sinuous base with two upper galleries around a planted
  // court: thick white bands alternate with dark glazing ribbons.
  // Front and rear elevations pinch at mid-length, giving the atlas's lobed plan.
  const pinch=(p,k,cz=0)=>resample(p,3.2).map(([x,z])=>[x,cz+(z-cz)*(1-k*Math.exp(-((x/(w*.17))**2)))]);
  const outer=pinch(rounded(0,0,w*.94,d*.90,d*.30),.13),court=pinch(rounded(0,-d*.01,w*.60,d*.50,d*.19),.24,-d*.01);
- shell(b,outer,0,h,3,{skin:'white',band:3.3,hole:court,bay:3.2,core:false});
- for(let k=1;k<=3;k++){edgeGlow(b,outer,k*h/3-3.35,'warm',.18);edgeGlow(b,court,k*h/3-3.35,'warm',-.18);}
- rail(b,outer.map(([x,z])=>[x*.985,z*.98]),h+.32);
+ // Keep a glazed reception bridge below the two exposed care galleries.
+ // Clip the front portion only, following the actual outer and court curves
+ // back to their intersection with each jamb. The floor ends are closed.
+ const openArc=loop=>{
+  const half=w*.13;
+  const kept=loop.filter(([x,z])=>z<0||Math.abs(x)>half);
+  const start=kept.findIndex(([x,z],i)=>x<0&&z>0&&kept[(i+kept.length-1)%kept.length][0]>0);
+  const run=[...kept.slice(start),...kept.slice(0,start)];
+  return [[-half,frontZ(loop,-half)],...run,[half,frontZ(loop,half)]];
+ };
+ const upper=[...openArc(outer),...openArc(court).reverse()];
+ shell(b,outer,0,h/3,1,{skin:'white',band:1.7,hole:court,bay:3.2,core:false});
+ shell(b,upper,h/3,h*2/3,2,{skin:'white',band:2.12,bay:3.2,core:false,reuseDeck:true});
+ for(let k=2;k<=3;k++)edgeGlow(b,upper,k*h/3-2.18,'warm',.18);
+ edgeGlow(b,outer,h/3-1.75,'warm',.18);
+ rail(b,upper,h+.32);
+ rail(b,rect(0,d*.28,w*.245,d*.17),h/3+.34);
  for(const x of [-w*.375,w*.375]){garden(b,x,h+.3,-d*.05,w*.12,d*.40);solar(b,x,h+.9,d*.28,w*.10,d*.10);for(let y=0;y<h-2;y+=h/3)for(let z=-d*.2;z<d*.35;z+=d*.22)machinery(b,x,y+.28,z);}
- for(const z of [-d*.30,d*.30])garden(b,0,h+.3,z,w*.30,d*.06);
+ garden(b,0,h+.3,-d*.30,w*.3,d*.06);
+ garden(b,0,h/3+.34,d*.34,w*.21,d*.034);
  for(const side of [-1,1])garden(b,side*w*.135,.2,0,w*.12,d*.24);
  // The strands are continuous and seated on a circular reflecting pool.
  const radius=2.25;
@@ -733,7 +850,33 @@ function occupiedDetails(b,f){const {id,w,d,h}=f;const tags=[];
   tags.push('enclosed print farm','prototype gallery benches');break;
  case 8:
   for(const x of [-w*.30,w*.30])for(const z of [-d*.29,0,d*.33])robotCell(b,x,.28,z);
-  tags.push('articulated assembly robots','machine safety cages');break;
+  // Two through-lines below the bridge cranes. The guard rails and
+  // alignment stripes sit above the 26 cm slab, clear of the central aisle.
+  for(const side of [-1,1]){
+   const x=side*w*.104;
+   b.box('dark',x,.72,0,3.7,.86,d*.76);
+   for(const offset of [-1,1]){
+    b.box('gold',x+offset*2.65,.287,0,.18,.028,d*.78);
+    b.box('steel',x+offset*1.9,1.18,0,.16,.29,d*.76);
+   }
+   b.box('white',side*w*.365,.295,0,.12,.04,d*.8);
+   for(let n=-8;n<=8;n++){
+    const z=n*4.7;
+    b.box('steel',x,1.22,z,3.48,.13,4.42);
+    if(n%2===0){
+     b.box('dark',x,1.81,z,1.9,1.08,2.6);
+     b.box('white',x,2.42,z,1.78,.16,2.5);
+     b.box('cyan',x,1.86,z+1.33,1.2,.06,.06);
+    }else robotCell(b,x-1.1,.27+1.02,z);
+   }
+   for(let j=-3;j<=3;j++){
+    const z=j*11.2;
+    b.box('steel',side*w*.41,2.24,z,3.1,3.95,8);
+    for(let n=-2;n<=2;n++)b.box('dark',side*(w*.41-1.59),2.16,z+n*1.54,.12,3.5,1.43);
+    b.box('warm',side*(w*.41-1.62),4,z,.14,.09,7.6);
+   }
+  }
+  tags.push('paired assembly lines','articulated assembly robots','machine safety cages');break;
  case 9:
   for(let i=-2;i<=2;i++){const x=i*w*.16;for(let j=0;j<3;j++){b.box('dark',x+(j-1)*.8,.85,d*.30,.65,1.5,.7);display(b,x+(j-1)*.8,1.4,d*.30+.37,.35,.25);b.box('gold',x+(j-1)*.8,.3,d*.30+.4,.50,.055,.04);}}
   office(b,0,h*vectorCabin.sill+.26,-d*.05,2);tags.push('battery-swap cabinets','air traffic console');break;

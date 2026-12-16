@@ -1,5 +1,6 @@
 // @ts-nocheck
 import * as T from 'three';
+import {paintNameplate} from './nameplates.js';
 import {exteriorFinishes,setExteriorUV} from './exterior-finishes.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {architecturalGlass} from './arch-materials.js';
@@ -174,12 +175,13 @@ export function line(batch,mat,pts,r=.2){
 }
 
 export function seeded(seed){return()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};}
-export function sign(text,w=14,h=3,color='#f3dba5',{architectural=false}={}){
+export function sign(text,w=14,h=3,color='#f3dba5',{architectural=false,sub}={}){
  const c=document.createElement('canvas');c.width=1024;c.height=192;const ctx=c.getContext('2d');
- if(!architectural){ctx.fillStyle='#09131d';ctx.fillRect(0,0,1024,192);ctx.strokeStyle='#00d9b5';ctx.lineWidth=6;ctx.strokeRect(6,6,1012,180);}
- ctx.fillStyle=color;ctx.font=`${architectural?'400 140':'600 48'}px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,98,960);
+ if(architectural)paintNameplate(c,{text,sub,width:w,height:h,color});
+ else{ctx.fillStyle='#09131d';ctx.fillRect(0,0,1024,192);ctx.strokeStyle='#00d9b5';ctx.lineWidth=6;ctx.strokeRect(6,6,1012,180);
+ ctx.fillStyle=color;ctx.font=`600 48px sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,512,98,960);}
  const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
- return new T.Mesh(new T.PlaneGeometry(w,h,2,1),new T.MeshBasicMaterial({map:tex,side:T.DoubleSide,toneMapped:false,transparent:architectural,depthWrite:!architectural}));
+ return new T.Mesh(new T.PlaneGeometry(w,h,2,1),new T.MeshBasicMaterial({map:tex,side:architectural?T.FrontSide:T.DoubleSide,toneMapped:false,transparent:architectural,depthWrite:!architectural}));
 }
 
 export function setDuskMaterials(dusk){
