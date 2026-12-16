@@ -4,6 +4,7 @@ import {createFacility25to35} from './facilities-25-35.js';
 import {createReferenceFidelityDetail} from './reference-fidelity.js';
 import {Box3,Group} from 'three';
 import {sign} from './geometry.js';
+import {nameplate} from './nameplates.js';
 import {orderTransparentDetail,SHELL_GLASS_ORDER} from './facility-details.js';
 import {addRoofscape} from './arch-roofscape.js';
 
@@ -16,7 +17,7 @@ export function createFacility(f,options={}){
  root.userData.envelopeHeight=height;
  // Roof plant on the free deck area planned against the full envelope; merged
  // into existing finish meshes, so it adds triangles but no draw calls.
- addRoofscape(root,f);
+ if(!options.skipPlant)addRoofscape(root,f);
  root.name=f.key;root.position.set(f.x,0,f.z);
  root.userData.referenceSource='CF-'+String(f.id).padStart(2,'0')+'_Facility_Infographic.png';
  root.userData.referenceInterpretation='Observed facade reconstruction; hidden elevations and dimensions inferred';
@@ -24,7 +25,7 @@ export function createFacility(f,options={}){
  // campus-wide billboard floated beyond each different facade and contradicted
  // the atlas. Add signage only where the authored shell supplies a real anchor.
  const anchor=root.userData.signAnchor;
- if(anchor){const label=sign(anchor.text,anchor.width,anchor.height,'#f0efdf',{architectural:true});label.name='anchored architectural nameplate';label.position.fromArray(anchor.position);label.rotation.y=anchor.yaw||0;root.add(label);}
+ if(anchor){const plate=nameplate(f,anchor);const label=sign(plate.text,plate.width,plate.height,plate.color,{architectural:true,sub:plate.sub});label.name='anchored architectural nameplate';label.position.fromArray(anchor.position);label.rotation.y=anchor.yaw||0;root.add(label);}
 
  // PR14 continuation: the full-campus view keeps only primary architecture.
  // Reference-specific micro-architecture is composed with the existing occupied

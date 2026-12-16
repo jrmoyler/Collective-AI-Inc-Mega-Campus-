@@ -6,9 +6,63 @@ The September 16 package controls the current 35-facility register in `data/camp
 
 Select any facility in the scene or searchable directory, then choose **Explore inside**. All 74 proposed floors expose the six scheduled program zones, with guided room stops and keyboard/touch walking. Furnishings are interpreted, not surveyed interiors. The two unresolved facility areas remain identified as assumptions.
 
-Three.js renders the exterior; Babylon.js loads on demand for interiors; Anime.js drives camera and tour transitions. Blender 4.5.3 authored `public/models/synergy-node.glb`; reproduce it with `blender -b --python scripts/blender_reference_node.py`. No reference artwork is used as world geometry or billboards.
+## Inspect a building
 
-Validation: `npm test` and `npm run build`. `scripts/export_reference_scene.mjs` exports a geometry-only review scene for Blender and verifies finite coordinates. Browser interaction, exact visual likeness, and physical mobile performance must be verified separately; see `evidence/VALIDATION.md`.
+Choose **View floor plan** and switch to **Building cutaway** to slice through the illustrated structure. Try the two underground levels at CF-03 or the production lines at CF-08. **Furnished floor** uses the walkable model. Select a room, choose **Frame room**, then enter it in 3D. The [section walkthrough](evidence/sections/README.md) explains how to inspect the differences between the illustrations and the floor schedules. Review all [35 Blender exteriors](evidence/atlas-fidelity/README.md) or run `npm run test:sections` against a production build.
+
+## Explore and share
+
+Search for a facility number, a floor, or a room. Try `Prism observation gallery` or `CF-03 B2`. Choose a destination, then open the floor plan or enter the building. The address bar tracks the destination, so copying the link shares the current stop. For example, `/?facility=CF-01&floor=12&room=2&inside=1` opens the Prism observation gallery. Room and floor numbers start at one.
+
+Touch devices enable **Quick travel** by default. Tap **Explore this floor** and choose a destination to jump there, or disable Quick travel in **Systems** or on the floor menu to follow a guided route. The choice is remembered on the device. Reduced motion always skips the trip. Hold an arrow to walk and drag the scene to look around.
+
+The exterior uses Three.js. Entering a building loads Babylon.js alongside a losslessly packed character asset. The production build generates that binary from the tracked mesh data. Both fonts ship locally with their licenses. On browsers without WebGL the directory, map and floor plans stay available.
+
+## Follow campus activity
+
+Use **Android** (`/?view=android`), **Drone** (`/?view=drone`) or **Water** (`/?view=water`) to follow the kinetic paving, rooftop parcel transfers and connected water gardens. Use **Export log** to save a simulated activity snapshot. See the [operating assumptions and review captures](evidence/campus-operations/README.md) for the energy balance, rainfall calculation and delivery counts.
+
+Run `npm run test:operations` after building to exercise the touch controls, handoffs, export, rain and orientation change in Chromium. For an hour of activity without a GPU, run `node scripts/campus-activity.mjs 3600 0`.
+
+## Solar homes and the proposed district connection
+
+- **New Albany** (`/?view=new-albany`) opens at street level. Follow traffic at the roundabout, visit Market Square, Rose Run, the library or the arts district, or open the four-home study with `/?view=new-albany&place=homes`. Orbit to inspect the facades and select **Recenter** to restore the shot. The [survey notes](docs/new-albany.md) describe the limits of the 2.65 km² sector. The [Terra Axis design review](docs/terra-axis.md) includes all four Blender renders.
+- **Energy** (`/?view=grid`) includes 17 equipment and facility views. Switch to clouds, add EV demand or interrupt the grid. Open **Energy balance** to compare demand cases and advance with **+15 min**. The [engineering source register and simulation assumptions](docs/energy-infrastructure.md) explain the model. The [illustrated walkthrough](evidence/district/README.md) shows the expected readings for export, import and an outage.
+- **Fleet** (`/?view=fleet`) follows the moving shuttle, freight truck or rover. **Drone** switches between cargo and survey flights. Review [road vehicles](evidence/road-fleet), [aircraft](docs/drone-models.md) and [Animus Prime](evidence/animus-prime) for source dimensions, poses and remaining visual uncertainty.
+
+Run `npm run test:district` against a production build. Set `CHROMIUM_PATH` for a system Chromium executable, `CAMPUS_CAPTURE_DIR` for review images and `CAMPUS_ALL_STOPS=1` for all 17 energy stations.
+
+## Rebuild the Blender assets
+
+Blender 5.3.1 generated the live GLBs and the bentwood seating mesh used on all 74 floors. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
+
+```sh
+BLENDER=blender-5.3.1
+"$BLENDER" --version
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_reference_node.py
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_street_furniture.py
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_interior_seating.py
+node --test tests/synergy-node.test.js tests/street-furniture.test.js tests/interior-furnishings.test.js
+```
+
+## Review the building models
+
+After changing a building, run `node scripts/plan-roofs.mjs` to fit mechanical equipment to exposed service decks. The [building review](evidence/campus-renewal/README.md) covers the 35 models, furniture and touch navigation. To reproduce the isolated geometry review in a temporary directory, use the same Blender version as above.
+
+```sh
+export CAMPUS_FACILITY_GLB_DIR="$(mktemp -d)"
+export CAMPUS_FACILITY_REVIEW_OUTPUT="$(mktemp -d)"
+export CAMPUS_FACILITY_WIDTH=860 CAMPUS_FACILITY_HEIGHT=650 CAMPUS_FACILITY_SAMPLES=5
+node scripts/export_facility_review.mjs
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/render_facility_review.py
+echo "$CAMPUS_FACILITY_REVIEW_OUTPUT"
+```
+
+## Validation
+
+Use Node 24 and run `npm ci` followed by `npm run build`. The build runs the Node test suite and bundles the viewer. For browser checks, install Chromium with `npx playwright-core install chromium` or set `CHROMIUM_PATH` to an existing executable. Run `npm run test:browser` after the build. This starts a local production preview, exercises the no-WebGL fallback and runs a touch-sized WebGL tour through a floor change and return.
+
+Optional checks include `node scripts/check-campus-shaders.mjs` with Python and Mesa EGL, and `node scripts/check-interior-budget.mjs` for floor geometry and arrivals. Software browser checks cannot establish physical mobile frame rates or exact reference agreement.
 
 ---
 

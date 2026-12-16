@@ -5,7 +5,7 @@ import * as T from 'three';
 import {FACILITIES, DISTRICTS} from './data.js';
 import {levelCode} from './wayfinding.js';
 import {applyDepthConvention} from './geometry.js';
-import {obstaclesFrom, treeObstacles, composeShot, freeViewport} from './experience-camera.js';
+import {obstaclesFrom, treeObstacles, composeShot, streetShot, freeViewport} from './experience-camera.js';
 import {parseDeepLink, serializeDeepLink} from './experience-deeplink.js';
 import {TOUR_STOPS, createTourController} from './experience-tour.js';
 import {SHORTCUTS, shortcutFor} from './experience-shortcuts.js';
@@ -24,24 +24,43 @@ export const TOUR_DWELL = 6500;
 /** Rectangles of opaque UI currently covering the scene. */
 export function uiRects() {
   return ['header', '#detail', '#directory', '#toolbar', '#tour-caption', '#layers', '#welcome']
-    .map(s => $(s)).filter(el => el && !el.hidden && el.offsetParent !== null)
+    // Fixed-position controls have no offsetParent, even while visible.
+    .map(s => $(s)).filter(el => el && !el.hidden && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
     .map(el => el.getBoundingClientRect());
 }
 
 /** Composed oblique of the selected facility given what the UI currently covers. */
 export function shotFor(api, f, overrides = {}) {
-  const obstacles = [...obstaclesFrom(FACILITIES, api.facilityHeight), ...treeObstacles(api.trees, [f.x, 0, f.z], 420)];
+  const street = overrides === GROUND_SHOT;
+  const obstacles = [
+    ...obstaclesFrom(FACILITIES, api.facilityHeight),
+    ...treeObstacles(api.trees, [f.x, 0, f.z], street ? 170 : 420, street),
+  ];
   const base = {
     height: api.facilityHeight(f), obstacles, aspect: innerWidth / innerHeight, fov: api.camera?.fov ?? 42,
     free: freeViewport(uiRects(), innerWidth, innerHeight),
   };
   // Street level is only offered from a clear eye point; otherwise drop to a low oblique.
-  if (overrides === GROUND_SHOT) return composeShot(f, { ...base, ...GROUND_SHOT }) ?? composeShot(f, { ...base, ...LOW_SHOT });
+  if (street) return streetShot(f, base) ?? composeShot(f, { ...base, ...LOW_SHOT });
   return composeShot(f, { ...base, ...overrides });
 }
 
-export const GROUND_SHOT = { elevations: [-2, 2, 6], azimuths: [0, 22, -22, 45, -45, 90, -90, 180], fill: .72, minY: 2.5, requireClear: true };
+export const GROUND_SHOT = { street: true };
 const LOW_SHOT = { elevations: [10, 15, 21], fill: .6 };
+
+// Raycaster includes hidden LOD children, and merged submeshes inherit the
+// facility identifier from their group. Hover and selection must agree.
+export function pickFacility(ray, buildings) {
+  for (const {object} of ray.intersectObjects(buildings, true)) {
+    let id, visible = true;
+    for (let node = object; node; node = node.parent) {
+      if (!node.visible) { visible = false; break; }
+      id ??= node.userData.facility;
+    }
+    if (visible && id != null) return id;
+  }
+  return null;
+}
 
 export function showSelection(api, f) {
   const scene = api?.scene;
@@ -56,8 +75,12 @@ export function syncUrl(api = xp.api) {
   if (!api || !xp.urlReady || typeof history === 'undefined') return;
   const inside = $('#interior') ? !$('#interior').hidden : false;
   const open = inside || ($('#detail') ? !$('#detail').hidden : false);
+  // On phones the tour caption replaces the detail sheet. Share the actual
+  // stop even when there is no visible detail panel.
+  const stop = !inside && xp.tour?.state.active ? TOUR_STOPS[xp.tour.state.index] : null;
   const next = serializeDeepLink(location.search, FACILITIES, {
-    facility: open ? api.selected?.id : null, floor: api.arrivalFloor, inside, view: xp.view,
+    facility: stop ? stop.facility : (open ? api.selected?.id : null),
+    floor: stop ? 0 : api.arrivalFloor, room: stop ? null : api.arrivalRoom, inside, view: xp.view, tour: !!stop,
   });
   if (next !== location.search) history.replaceState(history.state, '', location.pathname + next + location.hash);
 }
@@ -68,6 +91,8 @@ export function bindExperience(api) {
   const sound = xp.sound = createSoundscape();
   const hover = createHoverLabel($('#hover-label'));
   let arrivedIndex = -1;
+  let storage;
+  try { storage = globalThis.localStorage; } catch { /* The getter itself can throw in sandboxed frames. */ }
 
   // ---- Guided tour ------------------------------------------------------------
   const caption = createTourCaption($('#tour-caption'), {
@@ -109,26 +134,45 @@ export function bindExperience(api) {
       $('#tour')?.setAttribute('aria-pressed', String(state.active));
       $('#tour')?.classList.toggle('active', state.active);
       if (state.active) { renderCaption(state); return; }
+      const restoreFocus = $('#tour-caption')?.contains(document.activeElement);
       caption.hide();
+      if (restoreFocus) $('#tour')?.focus({ preventScroll: true });
+      if ($('#detail')?.hidden) showSelection(api, null);
       document.body.classList.remove('touring');
-      if (xp.view === 'tour') api.setView(null);
+      if (xp.view === 'tour') {
+        api.cancelFlight?.();
+        api.setView(null);
+      } else syncUrl(api);
       announce('Guided tour ended.');
     },
   });
   if ($('#tour')) $('#tour').onclick = () => { if (tour.state.active) tour.stop(); else startTour(); };
   function startTour(index = 0) {
-    if (api.busy) return;
+    if (api.busy || !api.graphicsReady) return;
+    if (!$('#directory')?.hidden) $('#directory-close')?.click();
+    if (!$('#layers')?.hidden) $('#layers-toggle')?.click();
     tour.start(index);
     $('#tour-caption [data-tour=next]')?.focus({ preventScroll: true });
   }
   // Any direct manipulation of the scene hands control back to the visitor.
   for (const type of ['pointerdown', 'wheel']) $('#app')?.addEventListener(type, () => tour.pause(), { passive: true });
 
+  // A visitor reading a plan or browsing another circuit should not come back
+  // to a different building. Leave resuming the tour to the visitor.
+  for (const id of ['#view-plan', '#atlas-open', '#enter']) {
+    $(id)?.addEventListener('click', () => tour.pause());
+  }
+  // The directory and systems sheet share the caption's screen space.
+  for (const id of ['#directory-toggle', '#layers-toggle']) {
+    $(id)?.addEventListener('click', () => tour.stop());
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) tour.pause(); });
+
   // ---- Onboarding --------------------------------------------------------------
   function dismissWelcome(remember = true) {
     if (!$('#welcome') || $('#welcome').hidden) return;
     $('#welcome').hidden = true;
-    if (remember) rememberOnboarding(globalThis.localStorage);
+    if (remember) rememberOnboarding(storage);
   }
   xp.dismissWelcome = dismissWelcome;
   if ($('#welcome-tour')) $('#welcome-tour').onclick = () => { dismissWelcome(); startTour(); };
@@ -137,7 +181,7 @@ export function bindExperience(api) {
   // ---- Shortcuts and help ------------------------------------------------------
   renderShortcutHelp($('#shortcut-list'), SHORTCUTS);
   const help = $('#shortcut-help');
-  const openHelp = () => { if (help && !help.open) help.showModal(); };
+  const openHelp = () => { if (help && !help.open) { tour.pause(); help.showModal(); } };
   if ($('#shortcuts-open')) $('#shortcuts-open').onclick = openHelp;
   if ($('#shortcut-close')) $('#shortcut-close').onclick = () => help.close();
   help?.addEventListener('click', e => { if (e.target === help) help.close(); });
@@ -162,7 +206,7 @@ export function bindExperience(api) {
     enter: () => api.selected && click('enter'),
     plan: () => api.selected && click('view-plan'),
     day: () => { click('day'); announce($('#day')?.getAttribute('aria-pressed') === 'true' ? 'Daylight' : 'Dusk'); },
-    solar: () => { const label = api.cycleSolar?.(); if (label) announce(label); },
+    solar: () => { if (!api.graphicsReady) return; const label = api.cycleSolar?.(); if (label) announce(label); },
     labels: () => { click('labels'); announce($('#labels')?.getAttribute('aria-pressed') === 'true' ? 'Labels shown' : 'Labels hidden'); },
     systems: () => click('layers-toggle'),
     sound: () => click('sound'),
@@ -200,9 +244,8 @@ export function bindExperience(api) {
       if (!e || !api.graphicsReady || api.busy || !api.camera) { clear(); return; }
       pointer.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
       ray.setFromCamera(pointer, api.camera);
-      let object = ray.intersectObjects(api.buildings, true)[0]?.object;
-      while (object && object.userData.facility === undefined) object = object.parent;
-      const f = FACILITIES.find(item => item.id === object?.userData.facility);
+      const id = pickFacility(ray, api.buildings);
+      const f = FACILITIES.find(item => item.id === id);
       if (!f) { clear(); return; }
       hover.show(f.key, f.name, e.clientX, e.clientY);
       document.body.classList.add('hovering-facility');
@@ -226,19 +269,25 @@ export function bindExperience(api) {
     syncUrl(api);
   });
   watch($('#interior'), () => {
-    if (!$('#interior').hidden) { tour.pause(); hover.hide(); dismissWelcome(false); }
+    if (!$('#interior').hidden) { tour.stop(); hover.hide(); dismissWelcome(false); }
     syncUrl(api);
   });
   const link = parseDeepLink(location.search, FACILITIES);
-  if (link.facility) api.select(link.facility, link.floor ?? 0);
+  if (link.facility) api.select(link.facility, link.floor ?? 0, {room:link.room});
   xp.urlReady = true;
   const ready = () => {
+    if (link.tour && !link.inside && api.graphicsReady) {
+      startTour(Math.max(0, TOUR_STOPS.findIndex(stop => stop.facility === link.facility)));
+      return;
+    }
     if (link.facility) {
-      api.select(link.facility, link.floor ?? 0);
-      if (api.graphicsReady) { api.focus(); if (link.inside) setTimeout(() => click('enter'), 50); }
+      api.select(link.facility, link.floor ?? 0, {room:link.room});
+      if (!api.graphicsReady) return;
+      if (link.view && !link.inside) click(link.view);
+      else api.focus();
+      if (link.inside) click('enter');
     } else if (link.view && api.graphicsReady) click(link.view);
-    if (link.tour && api.graphicsReady) startTour();
-    else if (!link.facility && api.graphicsReady && shouldShowOnboarding({ storage: globalThis.localStorage, search: location.search, automated: navigator.webdriver })) {
+    else if (api.graphicsReady && shouldShowOnboarding({ storage, search: location.search, automated: navigator.webdriver })) {
       $('#welcome').hidden = false;
       $('#welcome-title')?.focus({ preventScroll: true });
     }

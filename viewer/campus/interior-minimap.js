@@ -54,10 +54,10 @@ export function drawInteriorMinimap(ctx, width, height, layout, {pose = null, ac
  layout.rooms.forEach((r, i) => {
   const [rx, rz] = toScreen(r.x - r.w / 2 + .08, r.z - r.d / 2 + .08);
   const rw = Math.max(2, (r.w - .16) * scale), rd = Math.max(2, (r.d - .16) * scale);
-  const active = i === activeRoom, hover = i === hoverRoom;
-  ctx.fillStyle = active ? '#38301e' : hover ? '#1d3c47' : '#142733';
-  ctx.strokeStyle = active ? '#d4a843' : hover ? '#00d9b5' : '#35505e';
-  ctx.lineWidth = active ? 1.6 : 1;
+  const active = i === activeRoom, hover = i === hoverRoom, destination = i === pose?.destination;
+  ctx.fillStyle = active ? '#38301e' : destination ? '#143e39' : hover ? '#1d3c47' : '#142733';
+  ctx.strokeStyle = active ? '#d4a843' : destination ? '#00d9b5' : hover ? '#00d9b5' : '#35505e';
+  ctx.lineWidth = active || destination ? 1.6 : 1;
   ctx.fillRect(rx, rz, rw, rd);
   ctx.strokeRect(rx, rz, rw, rd);
 
@@ -77,6 +77,17 @@ export function drawInteriorMinimap(ctx, width, height, layout, {pose = null, ac
  // Live visitor position beacon and 52-degree gaze wedge.
  if (pose && Number.isFinite(pose.x) && Number.isFinite(pose.z)) {
   const [vx, vz] = toScreen(pose.x, pose.z);
+  // Trace only the still-unwalked portion of the camera's actual rounded route.
+  if (pose.route && pose.nextPoint >= 0) {
+   ctx.beginPath();
+   ctx.moveTo(vx, vz);
+   for (let i = pose.nextPoint; i < pose.route.length; i++) {
+    ctx.lineTo(...toScreen(...pose.route[i]));
+   }
+   ctx.strokeStyle = '#00d9b5';
+   ctx.lineWidth = 1.5;
+   ctx.stroke();
+  }
   const yaw = pose.yaw ?? 0, coneLen = Math.max(10, Math.min(20, scale * 3.8)), halfFov = .45;
   // Plan coordinates: +X right, +Z down; gaze vector is (sin(yaw), cos(yaw)).
   const screenAngle = Math.atan2(Math.cos(yaw), Math.sin(yaw));
@@ -103,7 +114,7 @@ export function bindInteriorMinimap(canvas, {onVisit = () => {}} = {}) {
  if (!canvas) return {setFloor() {}, setPose() {}, setActiveRoom() {}};
  let layout = null, pose = null, activeRoom = -1, hoverRoom = -1;
  const render = () => {
-  if (!layout) return;
+  if (!layout || canvas.hidden) return;
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
   const cssW = canvas.clientWidth || 214, cssH = canvas.clientHeight || 126;
   if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
@@ -141,7 +152,7 @@ export function bindInteriorMinimap(canvas, {onVisit = () => {}} = {}) {
   if (hit >= 0) onVisit(hit);
  });
  return {
-  setFloor(nextLayout) { layout = nextLayout; hoverRoom = -1; render(); },
+  setFloor(nextLayout) { layout = nextLayout; pose = null; activeRoom = hoverRoom = -1; render(); },
   setPose(nextPose) { pose = nextPose; render(); },
   setActiveRoom(index) { activeRoom = index; render(); },
  };

@@ -35,3 +35,54 @@ test('shipped Blender furnishings load with finite transforms and cull during ae
  const day=lamp.material.emissiveIntensity;group.userData.setDusk(true);assert.ok(lamp.material.emissiveIntensity>day);group.userData.setDusk(false);
  gltf.scene.traverse(o=>o.geometry?.dispose());
 });
+
+test('shipped GLB matches the Blender manifest, meets the ground and preserves UVs after upgrade', async () => {
+ const bytes = fs.readFileSync('public/models/campus-street-furniture.glb');
+ assert.ok(bytes.length < 260 * 1024);
+ const {scene} = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
+ const report = JSON.parse(fs.readFileSync('public/models/campus-street-furniture.json'));
+ for (const name of ['Bench','Bollard','Planter']) {
+  const obj = scene.getObjectByName(name);
+  const {meshParts, triangles, boundsBlenderZUp:[lo,hi]} = report[name];
+  const {min,max} = new T.Box3().setFromObject(obj, true);
+  assert.ok(Math.abs(min.y) < 1e-5, name);
+  assert.ok(min.distanceTo(new T.Vector3(lo[0],lo[2],-hi[1])) < 1e-5);
+  assert.ok(max.distanceTo(new T.Vector3(hi[0],hi[2],-lo[1])) < 1e-5);
+  assert.equal(obj.children.length, meshParts);
+  assert.equal(obj.children.reduce((sum,m)=>sum+m.geometry.index.count/3,0), triangles);
+ }
+ const group = createStreetFurniture(scene);
+ for(const {geometry, material} of group.children){
+  if(material.map || material.bumpMap)assert.ok(geometry.attributes.uv?.array.every(Number.isFinite),material.name);
+ }
+ const optic = group.children.find(m=>m.material.name==='Frosted path optic').material;
+ group.userData.setDusk(false);
+ const day = optic.emissiveIntensity;
+ group.userData.setDusk(true);
+ assert.ok(optic.emissiveIntensity > day);
+});
+
+test('all 35 directory plates keep their facility when instances are compacted', async () => {
+ const {createCanvas} = await import('@napi-rs/canvas');
+ const bytes = fs.readFileSync('public/models/campus-street-furniture.glb');
+ const {scene} = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
+ const group = createStreetFurniture(scene, createCanvas(1,1));
+ const plates = group.getObjectByName('Directory plates');
+ const attr = plates.geometry.attributes.plateOffset;
+ const {x:du,y:dv} = plates.material.map.repeat;
+ const matrix = new T.Matrix4();
+ const visited = new Set();
+ for(const facility of FACILITIES){
+  group.userData.update(new T.Vector3(facility.x,1.7,facility.z + facility.d/2));
+  for(let i=0;i<plates.count;i++){
+   plates.getMatrixAt(i,matrix);
+   const col = Math.round(attr.getX(i)/du);
+   const row = Math.round((1-attr.getY(i))/dv)-1;
+   const entry = FACILITIES[row*Math.round(1/du)+col];
+   assert.ok(Math.abs(matrix.elements[12]-entry.x-6.5)<.001,entry.key);
+   assert.ok(Math.abs(matrix.elements[14]-entry.z-entry.d/2-4.491)<.001,entry.key);
+   visited.add(entry.key);
+  }
+ }
+ assert.equal(visited.size, FACILITIES.length);
+});

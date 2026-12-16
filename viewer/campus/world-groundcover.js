@@ -120,6 +120,19 @@ export function planGroundcover({trees,clear,lakes,shore,inside,limit=40000,seed
    add(x,z,kind,kind===K.fern?.6+random()*.4:.55+random()*.45,kind===K.fern?1.2+random()*.6:1+random()*.6);
   }
  }
+ // Short grass below the mower's reach breaks up the hard intersection
+ // of the roots and the lawn. Preserve the seed stream of the taller drifts.
+ const roots=seeded(8231);
+ for(const t of trees){
+  if(!inside(t.x,t.z))continue;
+  const bearing=roots()*2*Math.PI;
+  for(let j=0;j<3&&out.length<limit*.8;j++){
+   const a=bearing+j*2.1+roots()*.5,d=t.height*t.width*.029+.13;
+   const x=t.x+Math.cos(a)*d,z=t.z+Math.sin(a)*d;
+   if(!clear(x,z,.3))continue;
+   out.push({x,z,kind:K.grass,height:.18+roots()*.16,width:.48+roots()*.21,yaw:a,tone:.83+roots()*.22});
+  }
+ }
  // Meadow drifts in open lawn: low-frequency patches, not uniform noise.
  const h=(x,z)=>{let n=(Math.floor(x)*374761393+Math.floor(z)*668265263)|0;n=(n^(n>>>13))*1274126177|0;return((n^(n>>>16))>>>0)/4294967296;};
  const vn=(x,z)=>{const xi=Math.floor(x),zi=Math.floor(z),fx=x-xi,fz=z-zi,u=fx*fx*(3-2*fx),v=fz*fz*(3-2*fz);return (h(xi,zi)*(1-u)+h(xi+1,zi)*u)*(1-v)+(h(xi,zi+1)*(1-u)+h(xi+1,zi+1)*u)*v;};

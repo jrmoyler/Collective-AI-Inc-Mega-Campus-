@@ -110,3 +110,99 @@ test('each basin has a shore-connected viewing deck clear of facilities and foun
   }
  }
 });
+
+test('pond crossings keep the road, footway and fleet above water and clear of shoreline obstacles',()=>{
+ const [asphalt]=byName('asphalt'),[lawn]=byName('campus-lawn');
+ const roadY=asphalt.geometry.attributes.position.getY(0);
+ const [lake]=byName('lake'),[channel]=byName('water-channels');
+ const pondY=lake.geometry.attributes.position.getY(0),channelY=channel.geometry.attributes.position.getY(0);
+ assert.ok(lawn.position.y<channelY&&channelY<pondY&&pondY<roadY,'water must not cover crossings or coincide with the lawn');
+ const obstacles=[],matrix=new T.Matrix4();
+ for(const name of ['pond-rocks','pond-reeds']){
+  const [mesh]=byName(name);
+  assert.ok(mesh.count>0);
+  for(let i=0;i<mesh.count;i++){
+   mesh.getMatrixAt(i,matrix);
+   obstacles.push(new T.Vector3().setFromMatrixPosition(matrix));
+  }
+ }
+ for(const {curve,width} of landscape.roads){
+  const clearance=width/2+.7+2.6;
+  for(const p of curve.getSpacedPoints(Math.ceil(curve.getLength()/2))){
+   for(const q of obstacles)if(Math.abs(p.x-q.x)<clearance){
+    assert.ok(Math.hypot(p.x-q.x,p.z-q.z)>clearance,'rock or reed in carriageway or footway');
+   }
+  }
+ }
+});
+
+test('each channel face interpolates from a shallow bank to a deeper centreline',()=>{
+ const {index,attributes:{waterDepth,uv}}=byName('water-channels')[0].geometry;
+ assert.ok(index.count>0);
+ for(let i=0;i<index.count;i+=3){
+  const depths=[0,1,2].map(k=>waterDepth.getX(index.getX(i+k)));
+  assert.ok(Math.min(...depths)<.001&&Math.max(...depths)>.45,'missing cross-channel depth gradient');
+ }
+ assert.ok(uv.array.every(v=>v===0),'no fountain waves in connecting channels');
+});
+
+test('basin triangles face up and carry offsets from the correct fountain',()=>{
+ const {index,attributes:{position,uv}}=byName('lake')[0].geometry;
+ const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+ for(let i=0;i<index.count;i+=3){
+  a.fromBufferAttribute(position,index.getX(i));
+  b.fromBufferAttribute(position,index.getX(i+1));
+  c.fromBufferAttribute(position,index.getX(i+2));
+  assert.ok(b.sub(a).cross(c.sub(a)).y>0,'degenerate or inverted pond face');
+ }
+ const origins=new Set();
+ for(let i=0;i<position.count;i++){
+  const x=position.getX(i)-uv.getX(i),z=position.getZ(i)-uv.getY(i);
+  const origin=LAKES.findIndex(([cx,cz])=>Math.hypot(cx-x,cz-z)<.001);
+  assert.notEqual(origin,-1);
+  origins.add(origin);
+ }
+ assert.equal(origins.size,LAKES.length);
+});
+
+test('foam, spray and water share solar light and animation time across preset changes',()=>{
+ const [lake]=byName('lake');
+ const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+ lake.material.onBeforeCompile(shader);
+ landscape.setSolar(new T.Vector3(0,1,1),0xffae6a);
+ lake.onBeforeRender(null,{fog:new T.Fog(0x2c2b3d)});
+ landscape.update(42);
+ for(const name of ['fountain-spray','fountain-foam']){
+  const {uniforms}=byName(name)[0].material;
+  for(const key of ['uTime','uSunDir','uSunColor','uHorizon'])assert.equal(uniforms[key],shader.uniforms[key]);
+  assert.equal(uniforms.uTime.value,42);
+  assert.equal(uniforms.uSunColor.value.getHex(),0xffae6a);
+  assert.equal(uniforms.uHorizon.value.getHex(),0x2c2b3d);
+ }
+});
+
+test('all embedded road guidance strips face the aerial and street cameras',()=>{
+ const strips=[...byName('kinetic-road'),...byName('gold-ring-road')];
+ assert.equal(strips.length,landscape.roads.length);
+ for(const strip of strips){
+  const rank=strip.material.userData.surfaceOffset;
+  assert.ok(rank.factor<0&&rank.factor>-6&&rank.units<0&&rank.units>-24,'embed guidance below traffic markings');
+  const {normal}=strip.geometry.attributes;
+  for(let i=0;i<normal.count;i++)assert.ok(normal.getY(i)>.99,'guidance ribbon culled from above');
+ }
+});
+
+test('broadleaf canopy fill stays adjacent to clusters on the twig tips',()=>{
+ for(const [name,{leaves}] of Object.entries(speciesTemplates())){
+  if(!/^(oak|lime|cherry|column)/.test(name))continue;
+  const p=leaves.attributes.position,centres=[];
+  for(let i=0;i<p.count;i+=6){
+   const start=new T.Vector3().fromBufferAttribute(p,i),end=new T.Vector3().fromBufferAttribute(p,i+2);
+   centres.push(start.lerp(end,.5));
+  }
+  const fill=centres.splice(name.endsWith('Lite')?-9:-18);
+  for(const cluster of fill){
+   assert.ok(centres.some(tip=>tip.distanceTo(cluster)<.15),name+' detached canopy cluster');
+  }
+ }
+});

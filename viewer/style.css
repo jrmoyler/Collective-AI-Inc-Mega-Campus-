@@ -23,7 +23,9 @@ body.exploring #scene-caption{display:none}#scene-caption h1{font-size:28px}#sce
 header {
   padding-top: max(12px, env(safe-area-inset-top));
   border-bottom: 1px solid #34404e;
-  background: #09101d;
+  /* An opaque full-width layer can clip the opposite edge of the WebGL
+     surface in Chromium when the compositor skips covered pixels. */
+  background: rgba(9,16,29,.96);
 }
 .brand .mark { color: var(--gold); }
 .head-stats { gap: 18px; }
@@ -222,3 +224,281 @@ body.hovering-facility #app canvas { cursor: pointer; }
   #interior-minimap, #rooms p.room-detail { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #interior:not([hidden]) { animation: none; } }
+
+/* Local variable fonts, shared across the atlas and both renderer shells. */
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+:root { font-family: 'Space Grotesk', Arial, sans-serif; --mono: 'JetBrains Mono', monospace; }
+header { justify-content: flex-start; padding-block: max(10px, env(safe-area-inset-top)) 10px; gap: 10px; }
+header button { font-size: 14px; }
+.brand { margin-right: auto; }
+.brand small { margin-top: 2px; }
+.brand .mark {
+  background: var(--gold); width: 35px; height: 32px;
+  clip-path: polygon(50% 0,100% 100%,0 100%,37% 26%,43% 39%,20% 87%,80% 87%,50% 27%,32% 65%,55% 65%,61% 78%,12% 78%);
+}
+.head-stats { margin-right: auto; }
+#directory-toggle[aria-expanded=true], #layers-toggle[aria-expanded=true] { background: #213449; border-color: var(--gold); }
+#toolbar { border-radius: 6px; box-shadow: 0 6px 20px #050a1859; }
+#toolbar button { font-weight: 500; }
+#toolbar .active { background: #113338; }
+#hint { color: white; text-shadow: 0 1px 3px #000, 0 0 6px #000; font-size: 12px; font-weight: 600; }
+#status { background: var(--panel); top: 76px; z-index: 3; text-align: center; }
+#scene-caption, #welcome { z-index: 4; border-radius: 5px; text-shadow: none; background: var(--panel); }
+#scene-caption { max-width: 360px; bottom: 108px; left: 24px; padding: 16px 20px; }
+#scene-caption h1, #welcome h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; margin: 9px 0; }
+#welcome { top: auto; bottom: 108px; width: 362px; padding: 20px; }
+#welcome p, #scene-caption p { font-size: 14px; color: #c8d2df; line-height: 1.5; margin: 0; }
+.welcome-actions { margin-top: 16px; grid-template-columns: 1.15fr 1fr; }
+.welcome-actions button { padding-inline: 6px; font-size: 14px; }
+body:has(#welcome:not([hidden])) :is(#scene-caption,#markers,#hover-label) { visibility: hidden; }
+#directory, #detail { border-radius: 6px; }
+.destination-room { display: block; color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.destination-room select { margin-bottom: 6px; text-overflow: ellipsis; }
+#detail .facts { padding: 12px 0; }
+#detail .facts small { font-size: 9px; }
+#detail > button { justify-content: center; font-size: 14px; }
+#directory input[type=search] { font-size: 16px; }
+#layers { max-height: calc(100dvh - 190px); overflow-y: auto; }
+#layers label { min-height: 44px; margin-top: 4px; }
+#layers input[type=checkbox] { width: 18px; height: 18px; }
+#layers select { width: 126px; }
+#rooms-toggle[aria-expanded=false] span { transform: rotate(180deg); }
+.marker { font: 600 11px var(--mono); background: #091427; color: #e4fffb; border-color: #7cd6c7; }
+#retry-graphics { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); color: var(--gold); }
+#map-fallback { bottom: 66px; top: 76px; }
+body:has(#map-fallback) #status { display: none; }
+@media(max-width:940px) {
+  .head-stats { display: none; }
+  #toolbar button { padding-inline: 8px; }
+}
+@media(max-width:760px) {
+  .brand .mark { width: 26px; height: 24px; }
+  header { gap: 6px; }
+  .brand small { letter-spacing: 1px; }
+  #welcome, #scene-caption { left: 12px; right: 12px; width: auto; max-width: 362px; bottom: calc(142px + env(safe-area-inset-bottom)); padding: 14px; }
+  #welcome p, #scene-caption p { font-size: 13px; }
+  #welcome .eyebrow { font-size: 9px; letter-spacing: 1.5px; }
+  #welcome .welcome-actions button { font-size: 13px; }
+  #hint { font-size: 10px; }
+  #toolbar button { padding-inline: 0; }
+  #layers { max-height: 55dvh; }
+  #status { width: max-content; max-width: 92vw; }
+  .interior-top { grid-template-columns: auto 1fr auto; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 10px 8px; }
+  .interior-top > div { grid-column: 2 / -1; }
+  .interior-top h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .interior-top .interior-plan-btn { display: block; margin: 0; }
+  .interior-top .quality-control { grid-column: auto; justify-self: center; }
+  .interior-top label { font-size: 0; gap: 0; }
+  .interior-top select { padding: 6px; }
+}
+@media(max-width:370px) {
+  .brand { font-size: 10px; letter-spacing: .5px; }
+  #atlas-open, #directory-toggle { padding-inline: 5px; font-size: 11px; }
+  #toolbar button { font-size: 10px; }
+}
+@media(max-height:540px) and (max-width:950px) {
+  #welcome, #tour-caption { left: 8px; top: 70px; right: auto; bottom: auto; width: min(358px, 76vw); max-height: calc(100dvh - 82px); overflow: auto; padding: 12px; }
+  #toolbar { display: flex; width: auto; bottom: 5px; flex-wrap: nowrap; max-width: 100vw; overflow-x: auto; justify-content: flex-start; }
+  #toolbar button { padding-inline: 6px; }
+  body:has(#welcome:not([hidden]),#tour-caption:not([hidden])) #toolbar { visibility: hidden; }
+  #layers { max-height: none; top: 70px; bottom: 64px; }
+  .interior-top { display: flex; flex-wrap: nowrap; }
+}
+@media(min-width:761px) {
+  .interior-top .quality-control select { width: 116px; }
+  #rooms { max-height: calc(100dvh - 185px); }
+}
+
+/* Direct room navigation stays available with one thumb, in either orientation. */
+.room-travel { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.room-travel input { accent-color: var(--teal); width: 18px; height: 18px; }
+#rooms:has(#room-list[hidden]) .room-travel { display: none; }
+@media (pointer:coarse) {
+  button, select, .marker, #touch-controls { touch-action: manipulation; }
+  .marker { width: 32px; height: 32px; }
+  #toolbar button { min-height: 44px; }
+  #detail .destination-floor, #detail .destination-room { margin-top: 6px; }
+  #detail #facility-name { margin: 4px 0; }
+  #detail #facility-district { margin: 4px 0 8px; }
+  #detail .facts { padding: 8px 0; }
+}
+@media (max-width:760px) and (min-height:541px) {
+  #rooms:has(#room-list:not([hidden])) { max-height: 46dvh; }
+  #room-list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; overflow: visible; }
+  #room-list button { width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 6px 8px; overflow-wrap: anywhere; }
+  #detail { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 10px 14px; }
+  #detail > *, #detail::before { grid-column: 1 / -1; }
+  #detail > :is(#focus,#view-plan) { grid-column: auto; }
+  #detail > button { margin-top: 0; }
+  #detail > label { display: grid; grid-template-columns: 94px minmax(0,1fr); align-items: center; margin: 0; }
+  #detail > label select { width: 100%; margin: 0; font-size: 16px; padding: 8px; }
+  #detail .panel-heading { min-height: 44px; }
+  #detail #facility-name, #detail #facility-district { margin: 0; }
+  #detail .facts { display: flex; padding: 6px 0; }
+  #detail .facts > div { display: flex; align-items: center; gap: 6px; }
+  #detail .facts b { font-size: 16px; }
+  #detail .facts small { margin: 0; font-size: 8px; }
+  #detail::before { justify-self: center; margin: 0; }
+  #detail #area-note { margin: 0; }
+  #directory { bottom: calc(137px + env(safe-area-inset-bottom)); }
+}
+@media(min-width:761px) {
+ #rooms { padding: 12px 14px; max-height: calc(100dvh - 135px); }
+}
+
+/* Follow cameras and session readouts. Keep the sightline clear in portrait. */
+#field-tabs, #field-panel {
+  position: fixed; z-index: 4; box-shadow: 0 4px 18px #02081742;
+  background: var(--panel); border: 1px solid #435569; border-radius: 6px;
+  left: 50%; transform: translateX(-50%);
+}
+#field-tabs { top: calc(74px + env(safe-area-inset-top)); display: flex; padding: 3px; gap: 2px; }
+#field-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; border-color: transparent; background: transparent; font-size: 14px; }
+#field-tabs canvas { width: 20px; height: 20px; }
+#field-tabs button:is(:hover,[aria-pressed=true]) { background: #14343c; color: white; border-color: #357c78; }
+body:is(.sheet-open,.touring) #field-tabs, body:has(#layers:not([hidden]),#interior:not([hidden]),#map-fallback) #field-tabs,
+body.watching :is(#scene-caption,#markers,#hint,#toolbar,#hover-label,#status) { display: none; }
+#field-panel {
+  width: min(450px,calc(100vw - 24px)); padding: 8px 16px 12px;
+  border-top: 2px solid var(--gold); bottom: calc(16px + env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 176px - env(safe-area-inset-bottom)); overflow: auto;
+}
+.field-heading { display: flex; align-items: center; gap: 8px; }
+.field-heading h2 { font-size: 20px; font-weight:600; letter-spacing: -.04em; margin:0 auto 0 0; }
+.field-heading span { font-size: 12px; color: var(--muted); }
+#field-clock { color: var(--teal); font: 11px var(--mono); }
+#field-close { width: 44px; padding: 0; font-size: 23px; border: none; margin-right: -8px; }
+#field-panel dl { display: grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; padding: 10px 0; border-block:1px solid var(--line); margin: 6px 0; }
+#field-panel dt { color: #acc0ca; font-size: 12px; }
+#field-panel dd { font: 500 18px var(--mono); margin: 3px 0 0; }
+#field-panel dd:first-letter { letter-spacing:-.05em; }
+#field-note { font-size: 13px; color: #d4dfec; margin: 8px 0; line-height: 1.45; }
+.field-controls { display:flex; gap:6px; margin-top:6px; }
+.field-controls button { flex:1 0 auto; font-size:13px; padding: 6px 8px; }
+#field-pause { background:#14343c; border-color:#37726f; }
+@media (max-width: 520px) {
+  #field-tabs button { gap: 6px; padding-inline: 9px; font-size:13px; }
+  #field-panel { padding: 6px 12px 10px; bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #field-panel dd { font-size: clamp(13px,4vw,17px); }
+  .field-heading h2 { font-size: 18px; }
+  .field-heading span { font-size: 11px; }
+  .field-controls button { font-size: 12px; padding-inline: 4px; }
+  #field-note { min-height: 36px; font-size: 12px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #field-tabs { left: auto; transform:none; top: 71px; right: 12px; }
+  #field-tabs button { padding-inline: 7px; font-size:12px; }
+  #field-panel { left: 10px; transform:none; width: min(310px,43vw); bottom: 8px; max-height: calc(100dvh - 80px); padding: 4px 10px 8px; }
+  #field-panel dl { margin:2px 0; padding:5px 0; }
+  #field-panel :is(p,dt,button:not(#field-close)) { font-size: 11px; padding-inline: 4px; }
+  #field-panel :is(h2,dd) { font-size: 15px; }
+}
+
+/* Campus operations and neighborhood feeder */
+#field-tabs { max-width:calc(100vw - 14px); }
+#field-tabs button { white-space:nowrap; padding-inline:12px; }
+#field-panel .field-controls select {
+  flex:1 1 0; min-width:0; font-size:14px; background:#19283d;
+  color:#f4f7fb; padding:8px; border:1px solid #485878; border-radius:5px;
+}
+#power-controls button[aria-pressed=true] { border-color:var(--teal); color:var(--teal); background:#11363a; }
+#power-controls #power-island[aria-pressed=true] { color:#f4c773; border-color:#ba8548; background:#362820; }
+#power-ledger summary { cursor:pointer; font-size:13px; padding:10px 0 6px; color:#e2bb66; }
+#power-ledger p,#power-ledger table,#power-ledger button { font-size:12px; }
+#power-ledger p { line-height:1.45; color:#c2cddc; }
+#power-ledger table { width:100%; border-collapse:collapse; margin:10px 0; }
+#power-ledger th { text-align:left; font-weight:400; }
+#power-ledger td { text-align:right; font-family:var(--mono); }
+#power-ledger :is(td,th) { border-bottom:1px solid #354056; padding:6px 0; }
+#flow-meter { font-size:12px; line-height:1.3; color:#acc9da; margin-top:8px; }
+#flow-meter div { height:4px; background:#3e4a64; margin-bottom:7px; border-radius:2px; }
+#field-panel[data-district] { max-height:min(56dvh,calc(100dvh - 175px)); }
+#field-panel[data-district] dd { font-size:clamp(13px,3.8vw,17px); white-space:nowrap; }
+@media(min-width:900px) and (min-height:541px){
+  #field-panel[data-district] { width:354px; left:16px; transform:none; max-height:calc(100dvh - 164px); }
+}
+@media(max-width:760px){
+  #field-tabs { display:grid; width:min(98vw,450px); grid-template-columns:repeat(5,1fr) 1.52fr; }
+  #field-tabs button { gap:2px; min-width:0; flex-direction:column; padding:3px 0; font-size:clamp(10px,2.8vw,12px); min-height:46px; }
+  #field-tabs canvas { width:18px; height:18px; }
+  #power-ledger summary { padding:10px 0; }
+  #field-panel[data-district] #field-note { margin:4px 0; }
+  #field-panel[data-district] .field-controls { margin-top:3px; }
+  #field-panel[data-district] dl { margin:4px 0; padding:5px 0; }
+  #field-panel[data-district] dt { font-size:11px; }
+}
+@media(max-height:540px) and (orientation:landscape){
+  #field-tabs { max-width:51vw; display:flex; }
+  #field-tabs button { flex-direction:column; padding-inline:4px; font-size:10px; gap:1px; }
+  #field-tabs canvas { width:15px;height:15px; }
+  #field-panel[data-district] { max-height:calc(100dvh - 84px); }
+}
+/* Keep the canvas in the visual viewport even when the browser focuses a
+   scrolled control. Reserve the width of short actions for the place names. */
+#app { position:fixed; }
+#field-panel .field-controls select { margin:0; width:auto; }
+#field-panel .field-controls select + button { flex:0 0 auto; padding-inline:12px; }
+#field-panel[data-district] .field-heading { position:sticky; top:0; background:var(--panel); z-index:1; }
+@media(max-width:520px){
+  #field-panel .field-controls select + button { padding-inline:7px; }
+  #field-panel .field-controls select { font-size:13px; }
+  #field-panel[data-district] .field-heading h2 { font-size:16px; }
+}
+
+/* Architectural drawings share the same room selection and tour entry. */
+#plan-views {display:flex; gap:6px; margin-top:8px}
+#plan-views button {font-size:13px; padding:8px 15px}
+#plan-views [aria-pressed=true] {background:#153337; border-color:#00d9b5; color:#b2fff0}
+#section-panel {min-width:0; align-self:center;}
+#section-host {height:clamp(235px,47dvh,570px);overflow:hidden;border-radius:6px;background:radial-gradient(ellipse at 52% 46%,#334657,#111f2f 84%)}
+#section-host[aria-busy=true] {opacity:.5}
+#section-host canvas {width:100%;height:100%;display:block;cursor:grab}
+#section-host canvas:active {cursor:grabbing}
+#section-tools,#section-tools label {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#section-tools {margin-top:8px}
+#section-tools label {flex:1 1 215px;font-size:12px}
+#section-tools output {width:44px;font-variant-numeric:tabular-nums}
+#section-tools input {width:70px;flex:auto;accent-color:#d4a843;padding:0;cursor:pointer;min-height:36px}
+#section-tools button {font-size:12px}
+#section-status {display:block;color:#afc2d2;font-size:12px;margin-top:6px}
+@media(max-width:760px) {
+ #plan-views button {flex:auto;min-height:44px;padding:6px 4px;font-size:12px}
+ #section-host {height:clamp(212px,35dvh,385px)}
+ #section-tools {gap:4px 8px}
+ #section-tools button {flex:auto;min-height:44px}
+ #section-tools label {flex-basis:100%}
+ #section-tools input {min-height:44px}
+ #plan-dialog .plan-body {grid-template-columns:minmax(0,1fr)}
+}
+
+/* Keep native option picking but paint the closed field ourselves. WebKit
+   can otherwise draw a white system button behind light option labels. */
+body select:not([multiple]), #field-panel .field-controls select {
+  -webkit-appearance:none;
+  appearance:none;
+  color-scheme:dark;
+  background-color:#19283d;
+  color:#f4f7fb;
+  padding-right:26px;
+  background-image:linear-gradient(45deg,transparent 48%,#c3d3de 50%),
+                   linear-gradient(135deg,#c3d3de 50%,transparent 52%);
+  background-position:right 14px center,right 9px center;
+  background-size:5px 5px;
+  background-repeat:no-repeat;
+}
+@media(forced-colors:active){
+  body select:not([multiple]), #field-panel .field-controls select {
+    appearance:auto; background-image:none;
+  }
+}

@@ -48,7 +48,7 @@ export function pathSampler(points){
   const seg=lengths[i]-lengths[i-1]||1,t=(s-lengths[i-1])/seg;
   return [points[i-1][0]+(points[i][0]-points[i-1][0])*t,points[i-1][1]+(points[i][1]-points[i-1][1])*t];
  }
- return {total,at};
+ return {total,at,nextPoint:s=>lengths.findIndex(length=>length>s)};
 }
 
 // Trapezoidal walking speed: ease into a steady pace, ease out at the stop.
@@ -67,9 +67,9 @@ export function walkProfile(length,{speed=1.45,accel=1.1}={}){
 
 // A flight from the current pose along the route, ending composed on the room.
 // focus = [x,z] the visitor should face on arrival (room centre or feature wall).
-export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focusHeight=1.45,speed=1.45,turnTime=.7,lookAhead=2.2}){
+export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focusHeight=1.45,speed=1.45,accel=1.1,turnTime=.7,lookAhead=2.2}){
  const points=filletRoute([from,...route]);
- const path=pathSampler(points),profile=walkProfile(path.total,{speed});
+ const path=pathSampler(points),profile=walkProfile(path.total,{speed,accel});
  const end=path.at(path.total);
  const faceTo=focus&&dist(end,focus)>.3?focus:null;
  const finalYaw=faceTo?Math.atan2(faceTo[0]-end[0],faceTo[1]-end[1]):(path.total>.1?heading(path.total-.1):yaw);
@@ -90,7 +90,7 @@ export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focu
   const blend=faceTo?Math.max(tail*.75,settleT):0;
   y=faceTo?lerpAngle(y,finalYaw,Math.min(1,blend)):y;
   const p=pitch+(finalPitch-pitch)*(faceTo?Math.min(1,blend):smoothstep(t/Math.max(.001,turnTime)));
-  return {x,z,yaw:wrapAngle(y),pitch:p,done:t>=duration};
+  return {x,z,yaw:wrapAngle(y),pitch:p,nextPoint:path.nextPoint(s),done:t>=duration};
  }
  return {duration,length:path.total,points,sample,final:{x:end[0],z:end[1],yaw:wrapAngle(finalYaw),pitch:finalPitch}};
 }
@@ -103,6 +103,7 @@ export function roomFocus(room,stop,index=0){
  const a=room.angle||0,fx=Math.sin(a),fz=Math.cos(a),lx=Math.cos(a),lz=-Math.sin(a);
  const depth=room.localDepth||room.d||4,width=room.localWidth||room.w||4;
  const ox=room.doorX??room.x,oz=room.doorZ??room.z,lateral=(index%2?-1:1)*width*.16;
+ if(room.panoramic)return [ox+fx*depth,oz+fz*depth];
  const focus=[ox+fx*depth*.82+lx*lateral,oz+fz*depth*.82+lz*lateral];
  if(stop&&dist(stop,focus)<1.2)return [room.x,room.z];
  return focus;
@@ -110,3 +111,23 @@ export function roomFocus(room,stop,index=0){
 
 // Keyboard look: yaw rate (rad/s) eased toward a target so held keys feel weighted.
 export function approach(current,target,rate,dt){const k=1-Math.exp(-rate*dt);return current+(target-current)*k;}
+
+
+// The fast route still follows the door centres at a brisk pace. Use direct
+// arrival for long jumps rather than racing through walls at flight speed.
+export const guidedPace=Object.freeze({speed:2.05,accel:3.5,turnTime:.4});
+
+// Start precisely enough to step through doors, then stride down long hallways.
+// Integrate the ramp so a long press covers the same distance at 30 and 120 Hz.
+export function manualDistance(seconds){
+ const base=1.8,extra=1.6,start=.22,ramp=.62;
+ const t=Math.max(0,seconds-start);
+ return seconds*base+extra*(t<ramp?t*t/(2*ramp):t-ramp/2);
+}
+
+// Babylon consumes CSS-pixel deltas, not backing-store pixels. With touch
+// inertia off, a drag across the phone's short side should turn ~120 degrees.
+export function touchSensibility(width,height){
+ const span=Math.min(width||390,height||844);
+ return Math.max(320,Math.min(620,span))/(2*Math.PI/3);
+}

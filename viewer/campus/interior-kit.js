@@ -105,7 +105,32 @@ export class InteriorKit{
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('color',new T.Float32BufferAttribute(col,4));g.setIndex(idx);
   const mesh=new T.Mesh(g,mats.contact);mesh.name=this.name+'/contact';mesh.userData={collision:false,components:['contact occlusion']};mesh.castShadow=false;mesh.receiveShadow=false;return mesh;
  }
- finish(collision=false){const contact=this.name.startsWith('room-')?this.contactShadows():null;const buckets=new Map();for(const m of this.parts){m.updateMatrix();let g=m.geometry.clone().applyMatrix4(m.matrix);if(!buckets.has(m.material))buckets.set(m.material,[]);buckets.get(m.material).push(g);}for(const [mat,gs] of buckets){const mesh=new T.Mesh(mergeGeometries(gs,false),mat);mesh.name=this.name+'/'+mat.name;mesh.userData={collision,components:this.parts.filter(p=>p.material===mat).map(p=>p.name)};mesh.castShadow=!['glass','warm','blue','display'].includes(mat.name);mesh.receiveShadow=true;this.root.add(mesh);gs.forEach(g=>g.dispose());}if(contact)this.root.add(contact);this.root.userData.sculptRuntime={parts:this.parts.map(m=>m.name),clickable:true};return this.root;}
+ finish(collision=false){
+  const contact=this.name.startsWith('room-')?this.contactShadows():null;
+  const buckets=new Map();
+  for(const m of this.parts){
+   m.updateMatrix();
+   if(!buckets.has(m.material))buckets.set(m.material,[]);
+   buckets.get(m.material).push(m);
+  }
+  for(const [mat,parts] of buckets){
+   const gs=parts.map(part=>part.geometry.clone().applyMatrix4(part.matrix));
+   const mesh=new T.Mesh(mergeGeometries(gs,false),mat);
+   // Merging preserves index order. Retain the exclusive end face of each part
+   // so one draw call can still identify individual fixtures on a tap.
+   let faces=0;
+   const faceEnds=gs.map(g=>faces+=(g.index?.count??g.attributes.position.count)/3);
+   mesh.name=this.name+'/'+mat.name;
+   mesh.userData={collision,components:parts.map(part=>part.name),faceEnds};
+   mesh.castShadow=!['glass','warm','blue','display'].includes(mat.name);
+   mesh.receiveShadow=true;
+   this.root.add(mesh);
+   gs.forEach(g=>g.dispose());
+  }
+  if(contact)this.root.add(contact);
+  this.root.userData.sculptRuntime={parts:this.parts.map(m=>m.name),clickable:true};
+  return this.root;
+ }
 }
 export function taskChair(k,x,z,angle=0){const s=k.parts.length;k.cylinder('chair gas lift','steel',x,.29,z,.035,.36);k.cylinder('chair column shroud','graphite',x,.22,z,.055,.2);for(let i=0;i<5;i++){const a=i*Math.PI*2/5;const xx=x+Math.sin(a)*.31,zz=z+Math.cos(a)*.31;k.bar('five-star base','steel',[x,.14,z],[xx,.10,zz],.026);k.cylinder('caster','rubber',xx,.065,zz,.045,.065,.045,Math.PI/2);}k.cushion('upholstered seat','fabric',x,.49,z,.52,.12,.49);k.box('lumbar shell','graphite',x,.78,z+.22,.49,.56,.065,.04);k.cushion('mesh back cushion','fabric',x,.79,z+.18,.45,.51,.065,true);for(const side of [-1,1]){k.bar('armrest support','graphite',[x+side*.23,.47,z],[x+side*.28,.71,z],.018);k.box('armrest pad','rubber',x+side*.28,.72,z-.04,.075,.055,.26,.025);}if(angle)for(const m of k.parts.slice(s)){m.position.sub(new T.Vector3(x,0,z)).applyAxisAngle(new T.Vector3(0,1,0),angle).add(new T.Vector3(x,0,z));m.rotateOnWorldAxis({x:0,y:1,z:0},angle);}}
 export function monitor(k,x,z,y=.81){k.box('monitor foot','graphite',x,y+.018,z,.25,.035,.18,.025);k.bar('monitor stand','steel',[x,y+.03,z],[x,y+.23,z+.06],.021);k.box('monitor bezel','graphite',x,y+.40,z+.065,.66,.40,.035,.018);k.box('desktop display','display',x,y+.40,z+.044,.615,.355,.007,.002);k.box('keyboard','graphite',x,y+.018,z-.36,.42,.03,.14,.012);for(let i=0;i<11;i++)for(let j=0;j<3;j++)k.box('keycap','stone',x-.185+i*.037,y+.035,z-.407+j*.041,.028,.008,.025,.001);k.box('mouse','rubber',x+.34,y+.025,z-.34,.055,.035,.10,.014);k.cylinder('ceramic cup','porcelain',x-.52,y+.056,z-.18,.039,.10);k.ring('cup rolled lip','porcelain',x-.52,y+.11,z-.18,.035,.004);k.cylinder('coffee surface','soil',x-.52,y+.107,z-.18,.031,.001);k.ring('cup handle','porcelain',x-.57,y+.07,z-.18,.025,.008,0);}

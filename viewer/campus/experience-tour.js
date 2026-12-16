@@ -45,7 +45,7 @@ export function createTourController({ length, dwell = 6500, reduced = false, on
   return {
     get state() { return state(); },
     start(i = 0) { playing = !reduced; go(i); },
-    next() { if (!active) return; if (index + 1 >= length && playing) { this.stop(); return; } go(index + 1); },
+    next() { if (!active) return; if (index + 1 >= length) { this.stop(); return; } go(index + 1); },
     prev() { if (active) go(Math.max(0, index - 1)); },
     pause() { if (!active || !playing) return; playing = false; clear(); emit(); },
     resume() { if (!active || reduced || playing) return; playing = true; emit(); this.arrived(); },

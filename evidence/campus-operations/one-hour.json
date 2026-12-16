@@ -1,0 +1,39 @@
+{
+  "schema": "collective-campus/activity/v1",
+  "source": "simulation",
+  "elapsedSeconds": 3600,
+  "fleetSeconds": 3600,
+  "kinetics": {
+    "androids": 24,
+    "tiles": 3096,
+    "contacts": 183168,
+    "joulesPerContact": 3,
+    "recoveredJ": 549504,
+    "recoveredWh": 152.64,
+    "meanWattsLast5s": 154.2,
+    "localLightingAndSensorsJ": 548803.5416240238,
+    "storedJ": 700.4583759762431,
+    "scope": "Tile recovery only. Excludes android propulsion."
+  },
+  "logistics": {
+    "drones": 16,
+    "campusDeliveries": 279,
+    "trackedFlight": {
+      "phase": "Descending",
+      "loaded": true,
+      "destination": "CF-27"
+    }
+  },
+  "water": {
+    "projectedBasinAreaM2": 46915.52099725856,
+    "rateMmPerHour": 0,
+    "grossLitres": 0,
+    "fountainsEnabled": true,
+    "scope": "Gross rainfall on basin footprints before losses or treatment."
+  },
+  "community": {
+    "partner": null,
+    "serviceTransfers": [],
+    "measuredPopulationOutcomes": null
+  }
+}

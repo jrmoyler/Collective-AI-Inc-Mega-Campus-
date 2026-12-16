@@ -34,6 +34,7 @@ const outputPass=new OutputPass();
 outputPass.render({outputColorSpace:T.SRGBColorSpace,toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:.85,setRenderTarget(){},render(){}},{},{texture:new T.Texture()});
 const postParameters={numDirLights:0,numHemiLights:0,outputColorSpace:T.LinearSRGBColorSpace,toneMapping:T.NoToneMapping};
 const cases=[
+ ...['fountain-spray','fountain-foam','asphalt'].map(name=>[name,landscape.root.getObjectByName(name).material,{}]),
  ['water-daylight',water,{envMap:true,envMapMode:T.CubeUVReflectionMapping,envMapCubeUVHeight:256}],
  ['water-shadowed',water,{envMap:true,envMapMode:T.CubeUVReflectionMapping,envMapCubeUVHeight:256,shadowMapEnabled:true,numDirLightShadows:1}],
  ['foliage-instanced',botanicalMaterial(false,{value:0}),{instancing:true}],
@@ -78,7 +79,10 @@ for(const [name,material,overrides] of cases){
 const mismatchFile=path.join(output,'negative-varying-mismatch.frag');
 const waterFragment=fs.readFileSync(path.join(output,'water-daylight.frag'),'utf8');
 if(!waterFragment.includes('varying vec3 waterWorld;'))throw new Error('Water varying missing: injection extraction regressed');
-fs.writeFileSync(mismatchFile,waterFragment.replace('varying vec3 waterWorld;','varying vec4 waterWorld;'));
+// Keep all reads three-dimensional so the fragment compiles independently.
+// Otherwise cameraPosition - waterWorld is itself an invalid vec3 - vec4.
+const [prefix,body]=waterFragment.split('varying vec3 waterWorld;');
+fs.writeFileSync(mismatchFile,prefix+'varying vec4 waterWorld;'+body.replaceAll('waterWorld','waterWorld.xyz'));
 const mismatch=spawnSync(python,[helper,path.join(output,'water-daylight.vert'),mismatchFile],{encoding:'utf8'});
 const mismatchResult=JSON.parse(mismatch.stdout);
 const negativeControlPassed=mismatch.status!==0&&mismatchResult.stages.every(stage=>stage.passed)&&!mismatchResult.link.passed;

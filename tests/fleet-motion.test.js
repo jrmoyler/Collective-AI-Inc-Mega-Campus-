@@ -9,7 +9,7 @@ const road=()=>({curve:new T.LineCurve3(new T.Vector3(0,.22,0),new T.Vector3(0,.
 const SIDEWALK=.22-.10,ASPHALT=.22-.06;
 test('fleet population is real, articulated and independent of automation detection',()=>{
  const fleet=createFleets([road()]);
- assert.deepEqual(fleet.counts,{shuttles:30,freight:8,androids:24,drones:16,people:111});
+ assert.deepEqual(fleet.counts,{shuttles:30,freight:8,rovers:1,androids:24,drones:16,people:111});
  const androids=fleet.root.children.filter(o=>o.name==='android');
  const people=fleet.root.children.filter(o=>o.name==='pedestrian');
  assert.equal(androids.length,24);assert.equal(people.length,111);
@@ -65,7 +65,7 @@ test('open roads loop through U-turns without teleporting or snapping heading',(
  }
 });
 test('missing road input has honest counts and leaves aerial activity available',()=>{
- const fleet=createFleets([]);assert.deepEqual(fleet.counts,{shuttles:0,freight:0,androids:0,drones:16,people:105});
+ const fleet=createFleets([]);assert.deepEqual(fleet.counts,{shuttles:0,freight:0,rovers:0,androids:0,drones:16,people:105});
  fleet.update(100);for(const o of fleet.root.children)assert.ok(o.position.toArray().every(Number.isFinite));
 });
 test('drones bank into turns and distant pedestrians are culled from the draw',()=>{

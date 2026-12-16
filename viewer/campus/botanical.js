@@ -54,7 +54,7 @@ function paintAtlas(){
  for(let i=0;i<900;i++){
   const t=random(),y=12+t*(CELL-24),spread=(1-Math.abs(t-.55)*1.1)*92,x=C+(random()*2-1)*spread;
   const ang=(x<C?-1:1)*(.9+random()*.5)-Math.PI/2;
-  const tone=random(),base=tone<.3?[52,78,58]:tone<.8?[40,64,44]:[30,50,36];
+  const tone=random(),base=tone<.3?[74,103,68]:tone<.8?[56,87,52]:[43,67,40];
   leaf(1,x,y,8+random()*4,1.4,ang,jitter(base,10));
  }
  // 2 cherry blossom: five-petal flowers over a few young leaves.
@@ -82,10 +82,15 @@ function paintAtlas(){
 }
 function paintBark(){
  const S=128,data=new Uint8Array(S*S*4),random=seeded(7311);
- const ridge=new Float32Array(S);for(let x=0;x<S;x++)ridge[x]=Math.sin(x*.55)*.5+Math.sin(x*1.7+1)*.25;
+ // Periodic, branching furrows. Each side of a split catches a different
+ // amount of light, while fine flecks break up the smoother bark plates.
  for(let y=0;y<S;y++)for(let x=0;x<S;x++){
-  const v=78+ridge[(x+Math.floor(Math.sin(y*.09)*3)+S)%S]*26+(random()-.5)*26,o=(y*S+x)*4;
-  data[o]=v;data[o+1]=v*.9;data[o+2]=v*.78;data[o+3]=255;
+  const u=x*Math.PI*2/S,v=y*Math.PI*2/S;
+  const grain=u+.07*Math.sin(v*2+u*3)+.04*Math.sin(v*5-u*4);
+  const furrow=Math.pow(.5+.5*Math.cos(grain*17+Math.sin(u*7+v)),5);
+  const plate=139+16*Math.sin(grain*11)+12*Math.sin(29*grain-v)-49*furrow;
+  const value=plate+(random()-.5)*36,o=(y*S+x)*4;
+  data[o]=value;data[o+1]=value*.83;data[o+2]=value*.67;data[o+3]=255;
  }
  const tex=new T.DataTexture(data,S,S);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.colorSpace=T.SRGBColorSpace;tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true;
  return tex;
@@ -102,11 +107,26 @@ class TreeKit{
  constructor(seed,crown){this.random=seeded(seed);this.wood=[];this.pos=[];this.nrm=[];this.uv=[];this.col=[];this.crown=crown;}
  limb(a,b,r0,r1,sides=5){
   const d=b.clone().sub(a),len=d.length();if(len<1e-4)return;
-  const g=new T.CylinderGeometry(r1,r0,len,sides,1,true);
+  // In units of tree height, the former .05 radius produced 1.7 m trunks
+  // on street trees. Leave the branch endpoints and canopy spread intact.
+  const base=a.y<0, radiusScale=.47;
+  const g=new T.CylinderGeometry(r1*radiusScale,r0*radiusScale,len,base?10:sides,base?3:1,true);
+  if(base){
+   // Lobed roots widen only in the bottom half metre. The last ring crosses
+   // below grade so even a low camera cannot see into the hollow trunk.
+   const p=g.attributes.position;
+   for(let i=0;i<p.count;i++){
+    const t=1-g.attributes.uv.getY(i),angle=g.attributes.uv.getX(i)*2*Math.PI;
+    const flare=Math.max(0,(t-.65)/.35)*(.34+.26*Math.cos(5*angle));
+    const r=1+flare+.04*Math.sin(3*angle+t);
+    p.setXYZ(i,p.getX(i)*r,p.getY(i),p.getZ(i)*r);
+   }
+   g.computeVertexNormals();
+  }
   g.applyQuaternion(new T.Quaternion().setFromUnitVectors(UP,d.normalize()));
   g.translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2);
   // Bark UVs repeat with limb length so fine twigs are not smeared.
-  const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setY(i,uv.getY(i)*len*6);
+  const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setY(i,uv.getY(i)*len*11);
   this.wood.push(g);
  }
  // A leaf card: `axis` is the card's up (texture v) direction, `n` its facing.
@@ -186,6 +206,10 @@ function broadleaf(seed,{limbs,trunkTop,crownY,crownR,crownH,cell=ATLAS_CELL.bro
  // Shell fill so the crown reads as foliage mass from every side.
  for(let j=0;j<(lite?9:18);j++){
   const d=k.randomDir(.3),s=.62+r()*.38,c=new T.Vector3(d.x*crownR*s,crownY+d.y*crownH*s,d.z*crownR*s);
+  // Anchor outer clusters to terminal foliage. Unconstrained shell samples
+  // could leave isolated leaves metres above a tree or between two crowns.
+  const nearest=tips.reduce((best,tip)=>tip.distanceToSquared(c)<best.distanceToSquared(c)?tip:best);
+  c.sub(nearest).clampLength(0,cardSize*(lite?.55:.4)).add(nearest);
   k.card(c,cardSize*(lite?1.6:1.05)*(1+r()*.4),d.clone().add(k.randomDir().multiplyScalar(.5)),k.randomDir(1),cell);
  }
  return k.finish();
@@ -255,7 +279,10 @@ export const CROWN_RATIO={oak:.4,lime:.33,cherry:.54,column:.17,conifer:.27,shru
 export function botanicalGeometry(){const t=speciesTemplates().oak;return {leaves:t.leaves,wood:t.wood};}
 
 export function barkMaterial(color=0x6b5a4a){
- return new T.MeshStandardMaterial({color,map:barkTexture(),roughness:.95,envMapIntensity:.6});
+ // Bark already carries its albedo. Multiplying by a second dark brown
+ // crushed the grain to black on the shaded side of the street.
+ const map=barkTexture(),tint=new T.Color(color).lerp(new T.Color(1,1,1),.76);
+ return new T.MeshStandardMaterial({color:tint,map,bumpMap:map,bumpScale:.008,roughness:.95,envMapIntensity:.78});
 }
 
 // Foliage: alpha-tested atlas, wind sway, leaf flutter, mip-stable coverage.

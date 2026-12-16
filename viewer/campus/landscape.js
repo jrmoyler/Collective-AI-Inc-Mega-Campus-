@@ -1,9 +1,13 @@
+import {createSkyline} from './skyline.js';
+import {woodlandDetail} from './woodland.js';
+import {inEnergyYard} from './energy-sites.js';
 import {roadDefs} from './road-layout.js';
 // @ts-nocheck
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {botanicalMaterial,barkMaterial,speciesTemplates,CROWN_RATIO} from './botanical.js';
 import {Batch,materials,cylinder,ring,line,seeded,kineticRoadMaterial,setSurfaceOffset} from './geometry.js';
+import {createWaterReflections} from './water-reflections.js';
 import {addWaterfrontOverlook} from './waterfront.js';
 import {createStreetscape} from './world-streetscape.js';
 import {planGroundcover,createGroundcover} from './world-groundcover.js';
@@ -76,19 +80,29 @@ function groundMaterial(site,{stripes=0}={}){
   float gMeso=lsFbm(gp*.021);
   float gMicro=lsNoise(gp*.6);
   vec4 gSite=texture2D(uSite,(gp-uSiteMin)/uSiteSize);
-  vec3 gLush=vec3(.064,.112,.028),gDark=vec3(.034,.066,.018),gDry=vec3(.128,.126,.052);
+  vec3 gLush=vec3(.086,.158,.034),gDark=vec3(.044,.094,.022),gDry=vec3(.128,.126,.052);
   float gFar=smoothstep(350.0,1400.0,length(vViewPosition));
   vec3 gCol=mix(gDark,gLush,.35+.65*mix(smoothstep(.25,.75,gMeso),.6,gFar*.7));
   gCol=mix(gCol,gDry,smoothstep(.5,.82,gMacro)*(.4-.35*gSite.g)*(1.0-gFar*.5));
   gCol=mix(gCol,gLush*1.1,gSite.g*.5);
+  // Wet hollows, brighter meadow patches and a gradual handoff to the
+  // wooded apron. Break up large distant fields without more geometry.
+  float meadow=smoothstep(660.,1040.,length(gp*vec2(.89,1.)));
+  vec3 heath=mix(vec3(.028,.058,.022),vec3(.144,.138,.041),smoothstep(.26,.76,gMacro*.65+gMeso*.35));
+  gCol=mix(gCol,heath,meadow*.87);
   gCol*=.88+.24*gMicro;
   // Leaf litter and shade beneath canopies ground the trees.
-  gCol=mix(gCol,vec3(.036,.038,.018),gSite.r*.62);
+  gCol=mix(gCol,vec3(.061,.062,.023),gSite.r*.46);
   float gStripe=smoothstep(-.2,.2,sin((gp.x*.9+gp.y*.44)*.26));
   gCol*=1.0+uStripes*(gStripe-.5)*.09*(1.0-gSite.r);
   float gDist=length(vViewPosition);
   float gDetail=texture2D(uGrass,gp/1.7).r*.6+texture2D(uGrass,gp/.53+.37).r*.4;
-  gCol*=mix(1.0,.62+.76*gDetail,1.0-smoothstep(18.0,140.0,gDist));
+  float gNear=1.0-smoothstep(18.0,110.0,gDist);
+  // Patches of finer and coarser turf keep colour variation at grazing
+  // angles where mipmapping removes the outlines of individual blades.
+  float gPatch=lsNoise(gp*3.3)*.6+lsNoise(gp*11.0)*.4;
+  gCol*=mix(1.0,.30+.95*gDetail+.45*gPatch,gNear);
+  gCol+=vec3(.019,.021,.004)*smoothstep(.54,.75,gPatch)*gNear;
   diffuseColor.rgb=gCol;`);
  };
  m.customProgramCacheKey=()=>'landscape-ground';
@@ -111,7 +125,9 @@ function asphaltMaterial(halfWidth,index){
   float patchN=lsFbm(vec2(along*.06,across*.2)+7.3);
   asp*=mix(1.0,.7,smoothstep(.63,.66,patchN));
   float lane=fract(aw/(uHalfWidth*.5));
-  float polish=exp(-pow((lane-.3)*7.0,2.0))+exp(-pow((lane-.7)*7.0,2.0));
+  // GLSL pow is undefined for negative bases, even for exponent 2.
+  vec2 tyre=(vec2(lane)-vec2(.3,.7))*7.0;
+  float polish=dot(exp(-tyre*tyre),vec2(1.0));
   asp*=1.0+.16*polish*(.6+.4*lsNoise(vec2(along*.2,across)));
   asp*=1.0-.25*smoothstep(.72,.8,lsNoise(vec2(along*.35,across*.9)+3.1))*(1.0-smoothstep(uHalfWidth-2.0,uHalfWidth-.6,aw));
   float fw=max(fwidth(across),.002);
@@ -179,30 +195,56 @@ function stoneMaterial(color,name){
 // animated tri-scale ripple normals, depth-tinted body colour, shallow stone
 // caustics and directional sun-path glints.
 function waterMaterial(uniforms){
- const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.065,metalness:0,envMapIntensity:.42});
+ const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.15,metalness:0,envMapIntensity:.26});
  m.name='water';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;');
-  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
+  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec4 vWaterClip;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;vBasinOffset=uv;vWaterClip=gl_Position;');
+  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uBanks;\nuniform float uBankMix;\nuniform float uPump;\nuniform float uRain;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec4 vWaterClip;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
   diffuseColor.rgb=mix(uShallow,uDeep,smoothstep(.0,.65,vWaterDepth));`)
+   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+  roughnessFactor+=.13*uRain;`)
    .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
   vec2 wA=texture2D(uRipple,waterWorld.xz*.09+vec2(uTime*.017,uTime*.010)).xy*2.0-1.0;
   vec2 wB=texture2D(uRipple,waterWorld.xz*.27+vec2(-uTime*.022,uTime*.027)).xy*2.0-1.0;
   vec2 wC=texture2D(uRipple,waterWorld.xz*.023+vec2(uTime*.004,-uTime*.005)).xy*2.0-1.0;
   float wDist=length(cameraPosition-waterWorld);
-  vec2 wSlope=(wA*.5+wB*.3+wC*.7)*mix(.24,.08,smoothstep(40.0,900.0,wDist));
+  vec2 wSlope=(wA*.46+wB*.26+wC*.54)*mix(.16,.06,smoothstep(40.0,900.0,wDist));
+  if(uRain>0.0){
+    vec2 wRain=texture2D(uRipple,waterWorld.xz*1.2+vec2(uTime*.19,-uTime*.21)).xy*2.0-1.0;
+    wSlope+=uRain*(wRain*.22+wB*.055);
+  }
+  // Pressure waves from each fountain break the reflected skyline. Fade
+  // before the 1.4 m crest spacing becomes subpixel at aerial distances.
+  float wRadius=length(vBasinOffset);
+  float wEnvelope=smoothstep(.3,2.0,wRadius)*(1.0-smoothstep(2.5,14.0,wRadius));
+  wEnvelope*=uPump*(1.0-smoothstep(.2,.7,fwidth(wRadius)));
+  wSlope+=vBasinOffset/max(.3,wRadius)*(.042*wEnvelope*sin(4.5*wRadius-5.4*uTime+.45*wA.y));
   vec3 waterN=normalize(vec3(-wSlope.x,1.0,-wSlope.y));
   normal=normalize((viewMatrix*vec4(waterN,0.0)).xyz);`)
    .replace('#include <opaque_fragment>',`
   vec3 wV=normalize(cameraPosition-waterWorld);
-  float wF=.02+.98*pow(1.0-max(dot(waterN,wV),0.0),5.0);
+  float wF=.02+.98*pow(1.0-clamp(dot(waterN,wV),0.0,1.0),5.0);
   vec3 wR=reflect(-wV,waterN);
-  // Low reflection angles see the surrounding tree line and buildings, not open
-  // sky: a darkened horizon band stands in for a planar reflection on mobile.
-  vec3 wSurround=vec3(.03,.045,.035)+uHorizon*.1;
-  vec3 wSky=mix(wSurround,mix(uHorizon*.85,uZenith,smoothstep(.2,.6,wR.y)),smoothstep(.04,.34,wR.y));
+  // Distort the projected tree line in screen space. The texture stores
+  // linear daylight albedo. Transparent pixels reveal the current sky.
+  vec3 wSky=mix(uHorizon*1.18,uZenith,smoothstep(.03,.65,wR.y));
+  if(uBankMix>0.0){
+    vec2 wScreen=vWaterClip.xy/vWaterClip.w*.5+.5;
+    vec2 wDistort=(mat3(viewMatrix)*vec3(wSlope.x,0.,wSlope.y)).xz*vec2(.19,.52);
+    vec4 wBanks=texture2D(uBanks,wScreen+wDistort);
+    // The black transparent clear makes bilinear samples premultiplied.
+    wSky=wSky*(1.-wBanks.a*uBankMix)+wBanks.rgb*uHorizon*uBankMix;
+  }
+  // A broken, elongated reflection of the active plume between eye and jet.
+  vec2 wRay=wR.xz/max(.001,length(wR.xz));
+  float wRun=-dot(vBasinOffset,wRay);
+  float wMiss=length(vBasinOffset+wRay*wRun);
+  float wHeight=wRun*wR.y/max(.01,length(wR.xz));
+  float wJet=(1.-smoothstep(.1,.85,wMiss))*(1.-smoothstep(3.3,4.8,wHeight));
+  wJet+=.38*(1.-smoothstep(.55,2.4,wMiss))*(1.-smoothstep(1.4,2.5,wHeight));
+  wSky=mix(wSky,uHorizon*1.55,uPump*smoothstep(.2,1.,wRun)*min(.9,wJet));
   outgoingLight=mix(outgoingLight,wSky,clamp(wF,0.0,1.0)*.86);
   outgoingLight+=uHorizon*.05*(1.0-smoothstep(.0,.06,vWaterDepth));
   // Shoreline: a lapping band of broken, lit-by-the-sky froth against the
@@ -225,21 +267,45 @@ function waterMaterial(uniforms){
 }
 
 function sprayMaterial(uniforms,kind){
+ // Share the water's sky colour and sun. A fixed white spray glows at dusk.
+ const light=`uniform float uTime;uniform vec3 uHorizon;uniform vec3 uSunDir;uniform vec3 uSunColor;
+  varying vec2 vUv;
+  vec3 scatteredLight(){
+    return uHorizon*.88+uSunColor*(.58*max(uSunDir.y,0.0));
+  }`;
  return new T.ShaderMaterial({
   name:kind==='jet'?'fountain-spray':'fountain-foam',transparent:true,depthWrite:false,side:T.DoubleSide,
-  uniforms:{uTime:uniforms.uTime},
-  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-  fragmentShader:kind==='jet'?`uniform float uTime;varying vec2 vUv;
-   void main(){float streak=smoothstep(.15,.85,fract(vUv.x*16.0-uTime*2.4+sin(vUv.y*18.85)*.18));
-    float fade=smoothstep(.0,.06,vUv.x)*(1.0-smoothstep(.8,1.0,vUv.x));
-    gl_FragColor=vec4(vec3(.82,.88,.9),(.22+.5*streak)*fade);
+  uniforms:{uTime:uniforms.uTime,uHorizon:uniforms.uHorizon,uSunDir:uniforms.uSunDir,uSunColor:uniforms.uSunColor},
+  vertexShader:kind==='jet'?`
+   attribute vec2 flight;
+   varying vec2 vUv;
+   varying vec2 vFlight;
+   uniform float uTime;
+   void main(){
+    vUv=uv;
+    vFlight=flight;
+    vec3 p=position;
+    // Small fluctuations travel with the jet. Zero displacement at either end.
+    float pulse=sin(2.4*(uTime-uv.x*flight.x)+flight.y);
+    p.y+=.04*p.y*(4.*uv.x*(1.-uv.x))*pulse;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+   }`:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:kind==='jet'?`${light}
+   varying vec2 vFlight;
+   void main(){
+    float phase=(vUv.x*vFlight.x-uTime)*33.+vFlight.y;
+    float streak=.5+.5*sin(phase+sin(vUv.y*18.85)*1.3);
+    float breakup=smoothstep(.4,.98,vUv.x);
+    float opacity=mix(.72,.23,breakup)*(.62+.55*streak);
+    gl_FragColor=vec4(scatteredLight()*(1.04+.48*streak),opacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-   }`:`uniform float uTime;varying vec2 vUv;
+   }`:`${light}
    void main(){vec2 c=vUv-.5;float r=length(c)*2.0;float a=atan(c.y,c.x);
     float churn=.5+.5*sin(r*26.0-uTime*3.0+sin(a*7.0)*1.5);
+    churn*=.8+.45*sin(a*12.0+r*9.0-uTime*3.4);
     float alpha=(1.0-smoothstep(.55,1.0,r))*(.18+.32*churn)*smoothstep(.0,.15,r+.1);
-    gl_FragColor=vec4(vec3(.86,.9,.92),alpha);
+    gl_FragColor=vec4(scatteredLight(),alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`,
@@ -290,7 +356,7 @@ function ribbon(pts,width,closed,y=0.22){
    p.push(c.x+(nx/len)*(width/2)*(s?1:-1),c.y,c.z+(nz/len)*(width/2)*(s?1:-1));
    uv.push(t*length/18,s);
   }
-  if(i<n){const j=i*2;idx.push(j,j+2,j+1,j+1,j+2,j+3);}
+  if(i<n){const j=i*2;idx.push(j,j+1,j+2,j+1,j+3,j+2);}
  }
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(p,3));
@@ -344,17 +410,17 @@ export function createLandscape(){
  const treeInner=3000,treeBelt=500,treeOuter=3200,lampEvery=28;
  const wind={value:0};
  const waterUniforms={
-  uTime:{value:0},uRipple:{value:rippleTexture()},
-  uShallow:{value:new T.Color(0x2c4a3e)},uDeep:{value:new T.Color(0x0b2129)},
+  uTime:{value:0},uRipple:{value:rippleTexture()},uPump:{value:1},uRain:{value:0},
+  uShallow:{value:new T.Color(0x30665f)},uDeep:{value:new T.Color(0x0e3546)},
   uHorizon:{value:new T.Color(0xb2ccdf)},uZenith:{value:new T.Color(0x5f8fc0)},
   uSunDir:{value:new T.Vector3(-.35,.67,-.65)},uSunColor:{value:new T.Color(0xfff1dc)},
  };
 
  // ---- Roads (topology from the reference plan) ----
- const roads=[],roadInfo=[];
+ const roads=[],roadInfo=[],walkEdges=[];
  for(const [pts,width,closed=false,kind='cyan'] of roadDefs){
   const curve=new T.CatmullRomCurve3(pts.map(([x,z])=>new T.Vector3(x,.22,z)),closed,'catmullrom',.25);
-  roads.push({curve,width});roadInfo.push({pts,width,closed,kind,curve,hw:(width+1.4)/2,samples:sampleCurve(curve,2.5)});
+  roads.push({curve,width,walkY:.28});roadInfo.push({pts,width,closed,kind,curve,hw:(width+1.4)/2,samples:sampleCurve(curve,2.5)});
  }
  // Spatial index of road centrelines for junction and clearance tests.
  const RC=20,roadGrid=new Map();
@@ -377,12 +443,16 @@ export function createLandscape(){
   for(const side of [-1,1]){
    // Kerbs and footways stop where they would cross another carriageway.
    const blocked=samples.map(p=>roadClearance(p.x+p.nx*(hw+1.5)*side,p.z+p.nz*(hw+1.5)*side,ri)<3.2);
+   walkEdges.push({samples,side,hw,blocked});
    const skip=i=>blocked[i];
    curbGeos.push(sweep(samples,[{o0:hw,y0:.12,o1:hw,y1:.3,face:'in'},{o0:hw,y0:.3,o1:hw+.3,y1:.3,face:'up'}],{side,skip}));
    walkGeos.push(sweep(samples,[{o0:hw+.3,y0:.28,o1:hw+2.6,y1:.28,face:'up'},{o0:hw+2.6,y0:.28,o1:hw+2.6,y1:.02,face:'out'}],{side,skip}));
   }
   const {g}=ribbon(r.pts,.32,r.closed,.24);
-  const mat=kineticRoadMaterial(r.kind);kineticMats.push(mat);
+  // Follow the road's polygon offset, one step ahead of its surface but
+  // behind painted crossings. Without this the strip vanishes in aerials.
+  const mat=setSurfaceOffset(kineticRoadMaterial(r.kind),-ri*.5-.25,-ri*2-1);
+  kineticMats.push(mat);
   const m=new T.Mesh(g,mat);m.receiveShadow=true;m.name=r.kind==='gold'?'gold-ring-road':'kinetic-road';root.add(m);
  });
  const curbs=new T.Mesh(mergeOrEmpty(curbGeos),curbMat);curbs.name='curbs';curbs.receiveShadow=true;curbs.castShadow=true;root.add(curbs);
@@ -393,14 +463,42 @@ export function createLandscape(){
  // ---- Water: connected ponds, channels and fountains ----
  const waterMat=waterMaterial(waterUniforms);
  const copingMat=stoneMaterial(0xc2bcae,'pond-coping');
- const channelDefs=[[[-62,-200],[-37,-178],[-75,-160]],[[-90,-93],[-74,-62],[-32,-5],[-30,105],[-65,131]],[[-55,173],[-25,187],[13,205]],[[37,240],[50,264],[57,279]],[[52,322],[66,369],[-14,407]]];
+ const channelDefs=[[[-62,-200],[-37,-178],[-75,-160]],[[-90,-93],[-74,-62],[-32,-5],[-30,105],[-65,131]],[[-55,173],[-25,187],[13,205]],[[37,240],[50,264],[57,279]],[[52,322],[66,369],[-14,407]],
+  // Join the western garden south of CF-11 and north of CF-18.
+  [[-356,73],[-338,90],[-211,93],[-137,97],[-111,116],[-87,140]],
+ ];
  const waterRoutes=[],channelSamples=[];
  for(const points of channelDefs){
   const curve=new T.CatmullRomCurve3(points.map(([x,z])=>new T.Vector3(x,.14,z)));waterRoutes.push({curve,width:7.2});
   channelSamples.push(sampleCurve(curve,2));
  }
  const insideLake=(x,z,margin=0)=>LAKES.some(([lx,lz,rx,rz],i)=>{const a=Math.atan2(-(z-lz)/rz,(x-lx)/rx),r=shoreRadius(i,a);return ((x-lx)/(rx*r+margin))**2+((z-lz)/(rz*r+margin))**2<1;});
- const channelClearance=(x,z)=>{let best=Infinity;for(const s of channelSamples)for(const p of s){const d=Math.hypot(x-p.x,z-p.z);if(d<best)best=d;}return best-3.6;};
+ const channelClearance=(x,z)=>{let best=Infinity;for(const s of channelSamples)for(const p of s){const d=(x-p.x)**2+(z-p.z)**2;if(d<best)best=d;}return Math.sqrt(best)-3.6;};
+ // Five ponds overlap carriageways in the supplied plan. Keep the roads
+ // on their fleet datum (.16 m), with water above the .04 m lawn but below
+ // the asphalt. Separate channel surfaces at the mouths to avoid z-fighting.
+ const lakeY=.11,channelY=.08;
+ // Rail only continuous footway spans over water. Exclude junction cutouts
+ // and batch into the same steel and graphite draws as the viewing decks.
+ for(const {samples,side,hw,blocked} of walkEdges){
+  let previous=null,posted=false;
+  for(const [i,p] of samples.entries()){
+   const x=p.x+p.nx*(hw+2.45)*side,z=p.z+p.nz*(hw+2.45)*side;
+   if(blocked[i]||(!insideLake(x,z,1)&&channelClearance(x,z)>1)){
+    previous=null;posted=false;continue;
+   }
+   if(previous){
+    const dx=x-previous.x,dz=z-previous.z,angle=Math.atan2(dx,dz);
+    if(!posted)b.box('dark',previous.x,.81,previous.z,.09,1.06,.09,angle);
+    b.box('dark',x,.81,z,.09,1.06,.09,angle);
+    for(const height of [.63,.98,1.36]){
+     b.box('steel',x-dx/2,height,z-dz/2,.075,.068,Math.hypot(dx,dz),angle);
+    }
+    posted=true;
+   }
+   previous={x,z};
+  }
+ }
  const lakeGeos=[],copingGeos=[],promenadeGeos=[],overlooks=[];
  for(const [i,[cx,cz]] of LAKES.entries()){
   const site=addWaterfrontOverlook(b,i,shorePoint,(x,z)=>
@@ -410,19 +508,27 @@ export function createLandscape(){
   );
   overlooks.push(site);
  }
- const K=9,SEG=128;
+ const K=9,SEG=192;
  for(const [lakeIndex] of LAKES.entries()){
-  // Polar grid so depth can be shaded from shore to centre.
-  const pos=[],depth=[],idx=[];
-  for(let k=0;k<=K;k++)for(let s=0;s<=SEG;s++){
-   const a=s/SEG*Math.PI*2,f=k/K;
-   const [ex,ez]=shorePoint(lakeIndex,a,.12),[cx,cz]=[LAKES[lakeIndex][0],LAKES[lakeIndex][1]];
-   pos.push(cx+(ex-cx)*f,.38,cz+(ez-cz)*f);depth.push(1-Math.pow(f,1.6));
+  // One shared centre vertex avoids degenerate triangles at the fountain.
+  // UVs are metre offsets from the jet, interpolated across the merged basins.
+  const [cx,cz]=LAKES[lakeIndex];
+  const pos=[cx,lakeY,cz],depth=[1],uv=[0,0],idx=[];
+  for(let k=1;k<=K;k++)for(let s=0;s<SEG;s++){
+   const [ex,ez]=shorePoint(lakeIndex,s/SEG*Math.PI*2,.12),f=k/K;
+   const dx=(ex-cx)*f,dz=(ez-cz)*f;
+   // Carry the channel's depth through the inlet. Otherwise the shallows
+   // and lapping band trace an artificial dam across every channel mouth.
+   const channelDepth=k>=K-2 ? .55*T.MathUtils.clamp(-channelClearance(cx+dx,cz+dz)/3.6,0,1):0;
+   pos.push(cx+dx,lakeY,cz+dz);
+   depth.push(Math.max(1-Math.pow(f,1.6),channelDepth));
+   uv.push(dx,dz);
+   const a=1+(k-1)*SEG+s,next=1+(k-1)*SEG+(s+1)%SEG;
+   if(k===1)idx.push(0,a,next);
+   else idx.push(a-SEG,a,next-SEG,next-SEG,a,next);
   }
-  for(let k=0;k<K;k++)for(let s=0;s<SEG;s++){const a=k*(SEG+1)+s,c=a+SEG+1;idx.push(a,c,a+1,a+1,c,c+1);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('waterDepth',new T.Float32BufferAttribute(depth,1));
-  g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));g.setIndex(idx);g.computeVertexNormals();
-  if(g.attributes.normal.getY(g.attributes.normal.count-1)<0){const ix=g.index.array;for(let i=0;i<ix.length;i+=3){const t=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=t;}g.computeVertexNormals();}
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
   lakeGeos.push(g);
   // Shoreline samples with outward normals for coping and promenade sweeps.
   const shore=[];let along=0;
@@ -433,7 +539,7 @@ export function createLandscape(){
    if(s)along+=Math.hypot(x-shore[s-1].x,z-shore[s-1].z);
    shore.push({x,z,nx,nz,along});
   }
-  const inlet=shore.map(p=>channelClearance(p.x,p.z)<1.2);
+  const inlet=shore.map(p=>channelClearance(p.x,p.z)<1.2||roadClearance(p.x,p.z)<4);
   const entry=overlooks[lakeIndex];
   const copingGap=i=>{
    if(inlet[i]||!entry)return inlet[i];
@@ -441,14 +547,22 @@ export function createLandscape(){
    const t=T.MathUtils.clamp(((entry.x-p.x)*dx+(entry.z-p.z)*dz)/(dx*dx+dz*dz),0,1);
    return Math.hypot(entry.x-p.x-dx*t,entry.z-p.z-dz*t)<1.2;
   };
-  copingGeos.push(sweep(shore,[{o0:0,y0:.26,o1:0,y1:.56,face:'in'},{o0:0,y0:.56,o1:.9,y1:.56,face:'up'},{o0:.9,y0:.56,o1:.9,y1:.02,face:'out'}],{skip:copingGap}));
+  copingGeos.push(sweep(shore,[{o0:0,y0:.02,o1:0,y1:.32,face:'in'},{o0:0,y0:.32,o1:.9,y1:.32,face:'up'},{o0:.9,y0:.32,o1:.9,y1:.02,face:'out'}],{skip:copingGap}));
   const promenadeBlocked=shore.map(p=>roadClearance(p.x+p.nx*2,p.z+p.nz*2)<4||FACILITIES.some(f=>Math.abs(p.x+p.nx*2-f.x)<f.w/2+1&&Math.abs(p.z+p.nz*2-f.z)<f.d/2+1));
-  promenadeGeos.push(sweep(shore,[{o0:.9,y0:.1,o1:3.4,y1:.1,face:'up'},{o0:3.4,y0:.1,o1:3.4,y1:.02,face:'out'}],{skip:i=>promenadeBlocked[i]||inlet[i]}));
+  promenadeGeos.push(sweep(shore,[{o0:.9,y0:.125,o1:3.4,y1:.125,face:'up'},{o0:3.4,y0:.125,o1:3.4,y1:.02,face:'out'}],{skip:i=>promenadeBlocked[i]||inlet[i]}));
  }
  const channelGeos=[];
  for(const samples of channelSamples){
-  const depth=[];const g=sweep(samples,[{o0:-3.6,y0:.1,o1:3.6,y1:.1,face:'up'}]);
-  const uv=g.attributes.uv;for(let i=0;i<uv.count;i++)depth.push(.35*(1-Math.abs(uv.getY(i)/3.6-1)));
+  // A bank-to-bank quad has zero depth at every vertex. Split it at
+  // the centre to interpolate a continuous depth ramp on each half.
+  const depth=[],g=sweep(samples,[-3.6,0].map(o=>({
+   o0:o,y0:channelY,o1:o+3.6,y1:channelY,v0:o+3.6,face:'up',
+  })));
+  const uv=g.attributes.uv;
+  for(let i=0;i<uv.count;i++){
+   depth.push(.55*Math.max(0,1-Math.abs(uv.getY(i)/3.6-1)));
+   uv.setXY(i,0,0); // channels have no fountain
+  }
   g.setAttribute('waterDepth',new T.Float32BufferAttribute(depth,1));channelGeos.push(g);
   for(const side of [-1,1]){
    const blocked=samples.map(p=>insideLake(p.x+p.nx*3.9*side,p.z+p.nz*3.9*side,1)||roadClearance(p.x+p.nx*3.9*side,p.z+p.nz*3.9*side)<3.4);
@@ -459,7 +573,8 @@ export function createLandscape(){
  const channels=new T.Mesh(mergeOrEmpty(channelGeos),waterMat);channels.name='water-channels';channels.receiveShadow=true;
  // Sky reflection follows the live fog/horizon colour across both lakes and channels.
  const zenithTint=new T.Color(.55,.7,.95);
- const syncWaterSky=(renderer,scene)=>{
+ const syncWaterSky=(renderer,scene,camera)=>{
+  reflectBanks(renderer,camera);
   const h=scene?.fog?.color||scene?.background;if(h?.isColor){waterUniforms.uHorizon.value.copy(h);waterUniforms.uZenith.value.copy(h).multiply(zenithTint);}
  };
  lakes.onBeforeRender=syncWaterSky;
@@ -470,15 +585,36 @@ export function createLandscape(){
 
  // Fountains: basin ring, central jet, arcing jets and churned foam.
  const jetGeos=[],foamGeos=[];
- for(const [x,z] of LAKES){
-  ring(b,copingMat,x,.44,z,2.5,.2);
-  jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(x,.4,z),new T.Vector3(x,2.6,z),new T.Vector3(x,4.8,z)]),8,.12,6,false));
+ // Sample uniformly in flight time, so the glints rise, slow at the crown
+ // and accelerate back into the pool. All jets share one geometry and clock.
+ function jet(start,end,rise,radius,phase){
+  const up=Math.sqrt(2*rise/9.81),down=Math.sqrt(2*(rise+start.y-end.y)/9.81);
+  const duration=up+down;
+  const path=new T.QuadraticBezierCurve3(start,start.clone().lerp(end,.5),end);
+  path.v1.y=start.y+9.81*up*duration*.5;
+  path.getPointAt=path.getPoint;
+  path.getTangentAt=path.getTangent;
+  const tube=new T.TubeGeometry(path,20,radius,5,false);
+  const flight=[];
+  for(let i=0;i<tube.attributes.position.count;i++)flight.push(duration,phase);
+  tube.setAttribute('flight',new T.Float32BufferAttribute(flight,2));
+  jetGeos.push(tube);
+ }
+ for(const [basin,[x,z]] of LAKES.entries()){
+  ring(b,copingMat,x,lakeY+.03,z,2.5,.19);
+  cylinder(b,'dark',x,lakeY+.08,z,.39,.28,.29,14);
+  cylinder(b,'steel',x,lakeY+.23,z,.24,.12,.21,14);
   for(let j=0;j<12;j++){
-   const a=j/12*Math.PI*2,pts=[];
-   for(let k=0;k<=10;k++){const t=k/10;pts.push(new T.Vector3(x+Math.cos(a)*2.3*(1-t*.92),.45+Math.sin(t*Math.PI)*2.2*(1-t*.25),z+Math.sin(a)*2.3*(1-t*.92)));}
-   jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts),16,.05,4,false));
+   const a=j*Math.PI/6,dx=Math.cos(a),dz=Math.sin(a);
+   const point=(r,h)=>new T.Vector3(x+dx*r,lakeY+h,z+dz*r);
+   cylinder(b,'steel',x+dx*2.5,lakeY+.22,z+dz*2.5,.103,.19,.07,8);
+   jet(point(2.5,.31),point(.78,0),j%2?1.35:1.92,.046,basin+a);
+   if(j%2===0){
+    // Six narrow streams originate at the central head and fan outward.
+    jet(point(.1,.28),point(.59,0),3.78+.32*Math.cos(a+basin),.049,a+basin);
+   }
   }
-  const foam=new T.PlaneGeometry(5.4,5.4);foam.rotateX(-Math.PI/2);foam.translate(x,.41,z);foamGeos.push(foam);
+  const foam=new T.PlaneGeometry(5.4,5.4);foam.rotateX(-Math.PI/2);foam.translate(x,lakeY+.03,z);foamGeos.push(foam);
  }
  const spray=new T.Mesh(mergeOrEmpty(jetGeos),sprayMaterial(waterUniforms,'jet'));spray.name='fountain-spray';spray.renderOrder=2;
  const foam=new T.Mesh(mergeOrEmpty(foamGeos),sprayMaterial(waterUniforms,'foam'));foam.name='fountain-foam';foam.renderOrder=1;
@@ -505,6 +641,7 @@ export function createLandscape(){
  const ovalRx=SITE.width*.52,ovalRz=SITE.depth*.52;
  // Clearance for a crown of radius r: facades, pond promenades, kerbs/footways.
  const clear=(x,z,r)=>{
+  if(inEnergyYard(x,z,r))return false;
   for(const f of FACILITIES)if(Math.abs(x-f.x)<f.w*.5+2+r*.7&&Math.abs(z-f.z)<f.d*.5+2+r*.7)return false;
   for(const [lakeIndex,[lx,lz,rx,rz]] of LAKES.entries()){
    const a=Math.atan2((z-lz)/rz,(x-lx)/rx),s=shoreRadius(lakeIndex,-a),m=4.4+r*.45;
@@ -572,8 +709,25 @@ export function createLandscape(){
   }
  }
 
+ // Irregular fingers of woodland bridge the old hard 875 m forest edge.
+ // Keep this outer seed stream separate from the campus planting schedule.
+ const edgeRandom=seeded(44941),edgeTarget=trees.length+3750;
+ for(let i=0;i<600&&trees.length<edgeTarget;i++){
+  const a=edgeRandom()*Math.PI*2,rad=627+edgeRandom()*532;
+  const cx=Math.cos(a)*rad*SITE.width/SITE.depth,cz=Math.sin(a)*rad;
+  const density=groveAt(cx,cz);
+  if(density<.27)continue;
+  for(let j=0;j<38*density&&trees.length<edgeTarget;j++){
+   const angle=edgeRandom()*Math.PI*2,r=Math.sqrt(edgeRandom())*49;
+   const x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r;
+   plant(x,z,'forest');
+  }
+ }
+
+ const reflectBanks=createWaterReflections(trees,overlooks,lakeY,waterUniforms,waterMat);
+
  // Site map: R = canopy shade/litter, G = moist margins near water.
- const siteSize=512,siteMin=new T.Vector2(-1024,-1024),siteExtent=new T.Vector2(2048,2048);
+ const siteSize=512,siteMin=new T.Vector2(-1400,-1250),siteExtent=new T.Vector2(2800,2500);
  const shadeField=new Float32Array(siteSize*siteSize),toPx=(x,z)=>[(x-siteMin.x)/siteExtent.x*siteSize,(z-siteMin.y)/siteExtent.y*siteSize];
  for(const t of trees){
   const [px,pz]=toPx(t.x,t.z),rp=t.r*1.15/siteExtent.x*siteSize,R=Math.ceil(rp*1.4);
@@ -583,10 +737,17 @@ export function createLandscape(){
  }
  const siteTexture=dataTexture(siteSize,(data,S)=>{
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){
-   const o=(y*S+x)*4,wx=siteMin.x+(x+.5)/S*siteExtent.x,wz=siteMin.y+(y+.5)/S*siteExtent.y;
-   let moist=0;for(const [i,[lx,lz,rx,rz]] of LAKES.entries()){const q=Math.hypot((wx-lx)/(rx+30),(wz-lz)/(rz+30));moist=Math.max(moist,1-T.MathUtils.smoothstep(q,.75,1));}
+   const o=(y*S+x)*4;
    const edge=(x<2||y<2||x>S-3||y>S-3)?0:1;
-   data[o]=Math.min(255,shadeField[y*S+x]*200)*edge;data[o+1]=moist*255*edge;data[o+2]=0;data[o+3]=255;
+   data[o]=Math.min(255,shadeField[y*S+x]*200)*edge;data[o+3]=255;
+  }
+  // Stamp moisture only in the bounding box of each basin.
+  for(const [lx,lz,rx,rz] of LAKES){
+   const [cx,cz]=toPx(lx,lz),w=(rx+30)*S/siteExtent.x,h=(rz+30)*S/siteExtent.y;
+   for(let y=Math.floor(cz-h);y<cz+h;y++)for(let x=Math.floor(cx-w);x<cx+w;x++){
+    const q=Math.hypot((x+.5-cx)/w,(y+.5-cz)/h),o=(y*S+x)*4+1;
+    data[o]=Math.max(data[o],255*(1-T.MathUtils.smoothstep(q,.75,1)));
+   }
   }
  },{repeat:false});
  siteTexture.wrapS=siteTexture.wrapT=T.ClampToEdgeWrapping;
@@ -649,6 +810,8 @@ export function createLandscape(){
   shrubMesh.computeBoundingSphere();root.add(shrubMesh);
  }
 
+ const updateWoodland=woodlandDetail(root,speciesMeshes,root.getObjectByName('shrubs'));
+
  // ---- Pond margins: rock clusters and emergent reeds in selected coves ----
  const rockGeo=new T.IcosahedronGeometry(1,1);{const p=rockGeo.attributes.position,rr=seeded(404);for(let i=0;i<p.count;i++){const k=.78+rr()*.4;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k*.62,p.getZ(i)*k);}rockGeo.computeVertexNormals();}
  const reedGeo=(()=>{const rr=seeded(808),pos=[],col=[];
@@ -668,16 +831,16 @@ export function createLandscape(){
      const side=dx*Math.cos(site.yaw)-dz*Math.sin(site.yaw),inward=dx*Math.sin(site.yaw)+dz*Math.cos(site.yaw);
      if(Math.abs(side)<site.width/2+.5&&inward>-3.5&&inward<5+site.depth)continue;
     }
-    if(channelClearance(x,z)<3)continue;
+    if(channelClearance(x,z)<3||roadClearance(x,z)<4)continue;
     (isReed?reeds:rocks).push({x,z,s:isReed?.8+random()*.5:.35+random()*.55,rot:random()*6.283});
    }
   }
  }
  const rockMesh=new T.InstancedMesh(rockGeo,stoneMaterial(0x8e8a80,'pond-rock'),rocks.length);rockMesh.name='pond-rocks';rockMesh.castShadow=true;rockMesh.receiveShadow=true;
- rocks.forEach((r,i)=>{dummy.position.set(r.x,.34,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s*1.3,r.s,r.s);dummy.updateMatrix();rockMesh.setMatrixAt(i,dummy.matrix);});
+ rocks.forEach((r,i)=>{dummy.position.set(r.x,lakeY-.04,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s*1.3,r.s,r.s);dummy.updateMatrix();rockMesh.setMatrixAt(i,dummy.matrix);});
  const reedMat=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.85,side:T.DoubleSide,name:'reeds'});
  const reedMesh=new T.InstancedMesh(reedGeo,reedMat,reeds.length);reedMesh.name='pond-reeds';reedMesh.castShadow=true;
- reeds.forEach((r,i)=>{dummy.position.set(r.x,.36,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s,r.s,r.s);dummy.updateMatrix();reedMesh.setMatrixAt(i,dummy.matrix);});
+ reeds.forEach((r,i)=>{dummy.position.set(r.x,lakeY-.02,r.z);dummy.rotation.set(0,r.rot,0);dummy.scale.set(r.s,r.s,r.s);dummy.updateMatrix();reedMesh.setMatrixAt(i,dummy.matrix);});
  rockMesh.computeBoundingSphere();reedMesh.computeBoundingSphere();root.add(rockMesh,reedMesh);
 
  // ---- Street lamps ----
@@ -709,16 +872,22 @@ export function createLandscape(){
  }
  postMesh.name='lamps';headMesh.name='lamp-heads';root.add(postMesh,headMesh);
 
- // The references specify a forest buffer. Remove the invented 70-building
- // background district: repeating stepped towers confused the campus identity.
+ root.add(createSkyline());
 
  root.add(b.finish('roads-gardens-street-furniture'));
  return {
-  root,roads,kineticMats,overlooks,
-  // Existing per-frame hook (main.js calls landscape.update(clock)).
+  root,roads,kineticMats,overlooks,lakeY,channelY,
+  get fountainsEnabled(){return spray.visible;},
+  setFountains(enabled){
+   spray.visible=foam.visible=Boolean(enabled);
+   waterUniforms.uPump.value=enabled?1:0;
+  },
+  setRain(strength){
+   waterUniforms.uRain.value=Number.isFinite(strength)?T.MathUtils.clamp(strength,0,1):0;
+  },
   // An optional eye position drives groundcover compaction; otherwise the eye
-  // of the last perspective render is used (main.js passes only the clock).
-  update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);},
+  // of the last perspective render is used.
+  update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);updateWoodland(eye);},
   setSolar(direction,color){
    if(direction)waterUniforms.uSunDir.value.copy(direction).normalize();
    if(color!==undefined)waterUniforms.uSunColor.value.set(color);
@@ -773,13 +942,35 @@ export function createInfrastructure(){
    paths.push(line(net,'cyan',[a.toArray(),mid.toArray(),z.toArray()],.2));
   }
  }
- const plant=FACILITIES.find(f=>f.id===21);const energyPaths=[];
- for(const f of FACILITIES){
-  const pts=[[plant.x,1.15,plant.z],[278,1.15,280],[250,1.15,f.z+f.d/2+14],[f.x,1.15,f.z+f.d/2+14],[f.x,1.15,f.z+f.d/2]];
-  energyPaths.push(line(energy,'gold',pts,.3));
+ // E-101. District loop, individual taps and independent sources follow
+ // proposed corridors. These are illustrative surface traces, not trenches.
+ const energyPaths=[];
+ function trace(material,coords,key='load',y=.72,r=.23){
+  const path=new T.CurvePath();
+  for(let i=1;i<coords.length;i++){
+   const [ax,az]=coords[i-1],[bx,bz]=coords[i];
+   const a=new T.Vector3(ax,y,az),b=new T.Vector3(bx,y,bz);
+   if(a.distanceToSquared(b)<.001)continue;
+   line(energy,material,[a.toArray(),b.toArray()],r);
+   path.add(new T.LineCurve3(a,b));
+  }
+  if(path.curves.length){path.flowKey=key;energyPaths.push(path);}
  }
- for(let x=-422;x<-305;x+=14)for(let z=355;z<395;z+=11){b.box('solar',x,3.1,z,12,.42,8);b.box('stone',x,1.55,z,.42,3.1,.42);}
- for(let i=0;i<8;i++){b.box('white',360+i%4*8,2.8,373+Math.floor(i/4)*10,6,5.2,8);b.box('cyan',360+i%4*8,3.1,377+Math.floor(i/4)*10,4,.42,.12);}
+ const plant=[418,344], loop=[plant,[468,344],[468,-261],[348,-261],[348,-375],
+  [-414,-375],[-451,-338],[-451,252],[-303,270],[-303,400],[280,400],[280,270],[378,270],[378,344],plant];
+ trace('gold',loop,'load',.72,.36);
+ for(const f of FACILITIES){
+  if(f.id===21)continue;
+  const z=f.z+f.d/2+1;
+  let best=Infinity,tap;
+  for(let i=1;i<loop.length;i++){
+   const [ax,az]=loop[i-1],[bx,bz]=loop[i],dx=bx-ax,dz=bz-az;
+   const t=T.MathUtils.clamp(((f.x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1);
+   const x1=ax+t*dx,z1=az+t*dz,d=(x1-f.x)**2+(z1-z)**2;
+   if(d<best){best=d;tap=[x1,z1];}
+  }
+  trace('gold',[tap,[f.x,z]]);
+ }
  const turbines=[];
  for(let i=0;i<12;i++){
   const a=i/12*Math.PI*2;
@@ -804,43 +995,58 @@ export function createInfrastructure(){
   const hub=new T.Mesh(new T.CapsuleGeometry(.9,1.3,4,10),materials.white);hub.rotation.x=Math.PI/2;rotor.add(hub);
   root.add(rotor);turbines.push(rotor);
  }
- line(energy,'warm',[[108,1.1,-310],[-111,1.1,0],[-265,1.1,33]],.42);
- for(const [mat,pts] of [
-  ['gold',[[-360,1.1,380],[-290,1.1,406],[278,1.1,406],[418,1.1,344]]],
-  ['cyan',[[-377,1.1,-374],[460,1.1,-390],[478,1.1,340],[418,1.1,344]]],
-  ['gold',[[495,1.1,375],[450,1.1,375],[418,1.1,344]]],
-  ['leaf',[[195,1.1,365],[285,1.1,402],[418,1.1,344]]],
-  ['cyan',[[376,1.1,383],[330,1.1,383],[330,1.1,319],[418,1.1,344]]],
-  ['warm',[[330,1.1,319],[275,1.1,273],[250,1.1,28],[-111,1.1,39]]],
-  ['kinetic',[[0,1.1,380],[-40,1.1,380],[-40,1.1,390]]],
- ])energyPaths.push(line(energy,mat,pts,.38));
- for(let x=-35;x<30;x+=3)for(let z=381;z<393;z+=3)b.box((x+z)%3?'dark':'cyan',x,.26,z,2.7,.22,2.7);
- for(let i=0;i<6;i++)ring(b,'gold',330+i*3,.55,364,1.05,.16);
-
+ // E-102. Show heat recovery, ground exchange and nonpotable reuse as
+ // separate circuits. Kinetic strips serve local loads only.
+ for(const x of [391,433])trace('gold',[[x,267],[x,299],[412,299],[412,320],plant],'grid',1.1,.43);
+ trace('cyan',[[353,381],[376,381],[376,344],plant],'batteryMW');
+ trace('gold',[[-350,374],[-303,374]],'solar');
+ trace('gold',[[-432,193],[-451,193]],'solar');
+ trace('gold',[[185,272],[280,272]],'solar');
+ trace('gold',[[161,-364],[161,-375]],'backupMW');
+ trace('gold',[[115,382],[115,400]],'bio');
+ trace('gold',[[387,-123],[468,-123]]);
+ trace('gold',[[0,580],[0,400]],'windMW');
+ trace('warm',[[108,-310],[83,-359],[41,-359],[41,-272],[-260,-272],[-260,-201],[-218,-201],[-218,33],[-265,33]],'heat',1.14);
+ trace('warm',[[83,-359],[118,-359]],'heat',1.14);
+ trace('warm',[[432,334],[432,280],[213,280],[213,305]],'chp',1.14);
+ trace('warm',[[213,305],[160,305],[160,120],[-218,120],[-218,33]],'geothermal',1.14);
+ trace('cyan',[[412,362],[412,404],[115,404],[115,382],[116,360],[116,310]],'load',1.06);
  root.add(b.finish('mesh-spires-and-energy-sources'));
  const network=net.finish('wireless-mesh'),flows=energy.finish('energy-distribution');root.add(network,flows);
  const movers=[];
  for(const [curves,mat,count] of [[paths,materials.cyan,36],[energyPaths,materials.warm,56]]){
   const geo=new T.SphereGeometry(.95,8,6);const m=new T.InstancedMesh(geo,mat,count);root.add(m);
-  movers.push({m,curves,count,network:mat===materials.cyan});
+  m.name=mat===materials.cyan?'Network signals':'Energy route flow';
+  // Moving instances span the site. A bounding sphere computed from the
+  // first frame cannot account for sources enabled during later scenarios.
+  m.frustumCulled=false;
+  movers.push({m,curves,count});
  }
  const dummy=new T.Object3D();
+ let lastWindTime=0,angle=0;
  return {
   root,network,flows,
   setNetwork(v){network.visible=v;movers[0].m.visible=v;},
   setEnergy(v){flows.visible=v;movers[1].m.visible=v;},
-  update(t){
+  update(t,state={}){
    for(const a of movers){
+    if(!a.m.visible)continue;
+    let shown=0;
     for(let i=0;i<a.count;i++){
      const curve=a.curves[i%a.curves.length];
      if(!curve)continue;
-     const p=curve.getPoint((t*.06+i*.071)%1);
+     const flow=curve.flowKey ? (state[curve.flowKey]??1) : 1;
+     if(!flow)continue;
+     const u=(t*.06+i*.071)%1;
+     const p=curve.getPoint(flow<0?1-u:u);
      if(!p||!Number.isFinite(p.x))continue;
-     dummy.position.copy(p);dummy.updateMatrix();a.m.setMatrixAt(i,dummy.matrix);
+     dummy.position.copy(p);dummy.updateMatrix();a.m.setMatrixAt(shown++,dummy.matrix);
     }
-    a.m.instanceMatrix.needsUpdate=true;
+    a.m.count=shown;a.m.instanceMatrix.needsUpdate=true;
    }
-   turbines.forEach((r,i)=>r.rotation.z=t*(.4+i*.03));
+   angle+=Math.max(0,t-lastWindTime)*(state.wind??1);
+   lastWindTime=t;
+   turbines.forEach((r,i)=>r.rotation.z=angle*(.4+i*.03));
   },
  };
 }

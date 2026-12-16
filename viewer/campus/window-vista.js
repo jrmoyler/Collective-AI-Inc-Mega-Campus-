@@ -17,8 +17,8 @@ const VISTA_PALETTES = {
  },
  day: {
   skyTop: '#5c87b2', skyMid: '#a8c6dc', skyHorizon: '#dde6e4', sunGlow: [255, 248, 228],
-  lawnNear: '#4e6843', lawnMid: '#72865c', lawnFar: '#9fa98c',
-  waterNear: '#3f7682', waterFar: '#7aa5b2', coping: '#c6bfb0', road: '#41494f',
+  lawnNear: '#314c39', lawnMid: '#436544', lawnFar: '#66896c',
+  waterNear: '#153e57', waterFar: '#387fa8', coping: '#c6bfb0', road: '#41494f',
   haze: [198, 212, 218], glass: [78, 114, 136], masonry: [154, 151, 136], roof: [166, 165, 152],
   cloud: 'rgba(255, 255, 255, 0.30)', duskLevel: 0,
  },
@@ -145,18 +145,6 @@ export function paintWindowVista(ctx, width, height, {facility, ground, top, bot
   }
  }
 
- // 3. Campus road network ribbons on the ground plane.
- for (const [nodes, roadW, closed] of roadDefs) {
-  const pts = closed ? [...nodes, nodes[0]] : nodes;
-  for (let i = 0; i < pts.length - 1; i++) {
-   const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-   const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
-   const nx = -dz / len * roadW * .5, nz = dx / len * roadW * .5;
-   if (Math.hypot((ax + bx) * .5 - facility.x, (az + bz) * .5 - facility.z) < Math.max(facility.w, facility.d) * .45) continue;
-   face([[ax - nx, .16, az - nz], [ax + nx, .16, az + nz], [bx + nx, .16, bz + nz], [bx - nx, .16, bz - nz]], pal.road);
-  }
- }
-
  // 4. Organic water-garden basins with limestone coping and sky reflection gradient.
  for (const [li, [x, z, rx, rz]] of LAKES.entries()) {
   if (((facility.x - x) / rx) ** 2 + ((facility.z - z) / rz) ** 2 < 1) continue;
@@ -168,10 +156,23 @@ export function paintWindowVista(ctx, width, height, {facility, ground, top, bot
    const a = TAU * i / 48, s = shoreScale(li, a);
    return [x + rx * s * Math.cos(a), .35, z - rz * s * Math.sin(a)];
   });
-  for (let i = 0; i < shore.length; i++) {
-   const n = (i + 1) % shore.length;
-   face([[x, .35, z], copingRing[i], copingRing[n]], pal.coping);
-   face([[x, .38, z], shore[i], shore[n]], i % 2 ? pal.waterNear : pal.waterFar);
+  // A single continuous reflection avoids seams radiating out from the lake centre.
+  const ys = shore.map(point => project(point)[1]);
+  const water = ctx.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys));
+  water.addColorStop(0, pal.waterFar);
+  water.addColorStop(1, pal.waterNear);
+  face(copingRing, pal.coping);
+  face(shore, water);
+ }
+ // Paint bridges over the water, in the same order as the exterior.
+ for (const [nodes, roadW, closed] of roadDefs) {
+  const pts = closed ? [...nodes, nodes[0]] : nodes;
+  for (let i = 0; i < pts.length - 1; i++) {
+   const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+   const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+   const nx = -dz / len * roadW * .5, nz = dx / len * roadW * .5;
+   if (Math.hypot((ax + bx) * .5 - facility.x, (az + bz) * .5 - facility.z) < Math.max(facility.w, facility.d) * .45) continue;
+   face([[ax - nx, .16, az - nz], [ax + nx, .16, az + nz], [bx + nx, .16, bz + nz], [bx - nx, .16, bz - nz]], pal.road);
   }
  }
 
@@ -194,11 +195,27 @@ export function paintWindowVista(ctx, width, height, {facility, ground, top, bot
    objects.push({x, z, tree: f.id * 8 + i});
   }
  }
+ // Groves trace the water gardens. Skip building footprints and paved routes.
+ for (const [li,[x,z,rx,rz]] of LAKES.entries()) {
+  for(let i=0;i<84;i++){
+   const a=i*2.39996, s=shoreScale(li,a), setback=6+17*(.5+.5*Math.sin(i*31.33));
+   const tx=x+(rx*s+setback)*Math.cos(a), tz=z-(rz*s+setback)*Math.sin(a);
+   if(FACILITIES.some(f=>Math.abs(tx-f.x)<f.w/2+4&&Math.abs(tz-f.z)<f.d/2+4))continue;
+   if(LAKES.some(([lx,lz,w,d])=>Math.hypot((tx-lx)/w,(tz-lz)/d)<1.04))continue;
+   if(roadDefs.some(([nodes,width,closed])=>nodes.some(([ax,az],j)=>{
+    if(!closed&&j===nodes.length-1)return false;
+    const [bx,bz]=nodes[(j+1)%nodes.length],dx=bx-ax,dz=bz-az;
+    const t=Math.min(1,Math.max(0,((tx-ax)*dx+(tz-az)*dz)/(dx*dx+dz*dz||1)));
+    return Math.hypot(tx-ax-t*dx,tz-az-t*dz)<width/2+3;
+   })))continue;
+   objects.push({x:tx,z:tz,tree:400+li*84+i});
+  }
+ }
  objects.sort((a, b) => distance(b.x, b.z) - distance(a.x, a.z));
 
  for (const item of objects) {
   const {x, z} = item, dist = Math.max(1, distance(x, z));
-  const haze = Math.min(.68, dist / 1400);
+  const haze = Math.min(.55, dist / 1950);
   const tint = (rgb, k = 1) => 'rgb(' + rgb.map((c, i) => Math.round(c * k * (1 - haze) + pal.haze[i] * haze)).join(',') + ')';
 
   if (item.turbine !== undefined) {
@@ -284,19 +301,22 @@ export function paintWindowVista(ctx, width, height, {facility, ground, top, bot
    const span = d[1] - a[1], edgeLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
 
    // Dusk/dawn illuminated room bays behind exterior glazing.
-   if (glazing && pal.duskLevel > .1 && span > 3.2 && dist < 680) {
+   if (span > 3.2 && dist < 680) {
     const floors = Math.max(1, Math.min(12, Math.floor(span / 4.0)));
     const bays = Math.max(1, Math.min(14, Math.floor(edgeLen / 5.6)));
     for (let fl = 0; fl < floors; fl++) for (let by = 0; by < bays; by++) {
      const h = Math.sin((f.id * 31 + i * 17 + fl * 13 + by * 7) * 12.9898) * 43758.5453;
      const occ = h - Math.floor(h);
-     if (occ < .26) continue;
+     if (!glazing && (by + fl) % 4 === 0) continue;
      const u0 = (by + .12) / bays, u1 = (by + .88) / bays;
      const v0 = (fl + .16) / floors, v1 = (fl + .78) / floors;
      const b0 = mix(a, b, u0), b1 = mix(a, b, u1), t0 = mix(d, c, u0), t1 = mix(d, c, u1);
+     const pane = [mix(b0, t0, v0), mix(b1, t1, v0), mix(b1, t1, v1), mix(b0, t0, v1)];
+     face(pane, tint([30, 62, 87],light*(.65 + occ*.55)));
+     if (pal.duskLevel <= .1 || occ < .26) continue;
      const warm = occ > .82 ? [255, 224, 168] : occ > .62 ? [242, 188, 118] : [188, 210, 232];
      const alpha = Math.min(.88, pal.duskLevel * (.42 + occ * .48) * (1 - haze * .65));
-     face([mix(b0, t0, v0), mix(b1, t1, v0), mix(b1, t1, v1), mix(b0, t0, v1)],
+     face(pane,
       `rgba(${warm[0]},${warm[1]},${warm[2]},${alpha.toFixed(2)})`);
     }
    }
