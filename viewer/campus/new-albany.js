@@ -1,7 +1,7 @@
 // WGS84 centre 40.083 N, 82.810 W. Local axes +X east, +Y up, +Z south.
 // Geometry provenance, regeneration and approximations: docs/new-albany.md.
 import * as T from 'three';
-import {groundFinish,waterfront,publicRealm,streamAxis} from './village-ground.js';
+import {waterfront,publicRealm,streamAxis} from './village-ground.js';
 import {addStreets,roadRoutes,walkRoutes,plantingAxes} from './village-streets.js';
 import {addLife,addParkedCars} from './village-life.js';
 import survey from './new-albany.json' with {type:'json'};
@@ -9,78 +9,17 @@ import {speciesTemplates,barkMaterial,botanicalMaterial} from './botanical.js';
 import {materials,setSurfaceOffset} from './geometry.js';
 import {homeLots as homes} from './town-map-lots.js';
 
-const W=1706,D=1554, rows=survey.terrain.length-1, cols=survey.terrain[0].length-1;
+import {createTownGround,mesh,heightAt,rimHeight,frontage} from './town-ground.js';
 const stone=0xf0e7d5, wood=0x905632, glass=0x234055;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
-function heightAt(x,z){
-  // Match PlaneGeometry's triangle diagonal, even over steep stream banks.
-  const col=clamp((x/W+.5)*cols,0,cols),row=clamp((z/D+.5)*rows,0,rows);
-  const i=Math.min(cols-1,Math.floor(col)),j=Math.min(rows-1,Math.floor(row));
-  const u=col-i,v=row-j,a=survey.terrain[j],b=survey.terrain[j+1];
-  return (u+v<1?a[i]*(1-u-v)+a[i+1]*u+b[i]*v:b[i+1]*(u+v-1)+a[i+1]*(1-v)+b[i]*(1-u))*.1;
-}
 
-function mesh(group,name,geo,material,casts=true){
-  const m=new T.Mesh(geo,material);
-  m.name=name;m.castShadow=casts;m.receiveShadow=true;group.add(m);
-  return m;
-}
-
-function landscape(group,invalidate){
-  const terrain=new T.PlaneGeometry(W,D,cols,rows).rotateX(-Math.PI/2);
-  for(let i=0;i<terrain.attributes.position.count;i++){
-    terrain.attributes.position.setY(i,survey.terrain[Math.floor(i/(cols+1))][i%(cols+1)]*.1);
-  }
-  terrain.computeVertexNormals();
-  const mat=new T.MeshStandardMaterial({color:0x67864a,roughness:1});
-  if(typeof document!=='undefined'){
-    new T.TextureLoader().load('./new-albany/naip.jpg',map=>{
-      map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
-      mat.map=map;mat.color.set(0xf1f1e4);mat.needsUpdate=true;invalidate();
-    });
-  }
-  groundFinish(mat);
-  // Recede the terrain rather than pulling all foreground road detail
-  // through wheels and low planting at long range.
-  mesh(group,'USGS ground surface · USDA NAIP land cover',terrain,setSurfaceOffset(mat,0,2),false);
-  // Extend the edge elevations beneath county outlines that cross the tile
-  // boundary. The second NAIP tile shares the survey centre and covers
-  // four times its width and depth. The outer ring is imagery only.
-  const skirt=[],faces=[],regionalUV=[];
-  for(const [a,b,n] of [
-    [[-W/2,-D/2],[W/2,-D/2],cols],[[W/2,-D/2],[W/2,D/2],rows],
-    [[W/2,D/2],[-W/2,D/2],cols],[[-W/2,D/2],[-W/2,-D/2],rows]
-  ]){
-    for(let i=0;i<=n;i++){
-      const x=a[0]+(b[0]-a[0])*i/n,z=a[1]+(b[1]-a[1])*i/n,h=heightAt(x,z);
-      const j=skirt.length/3;
-      for(const scale of [1,1.08,1.3,4]){
-        skirt.push(x*scale,scale<1.3?h:-23,z*scale);
-        regionalUV.push(.5+x*scale/(4*W),.5-z*scale/(4*D));
-      }
-      if(i)for(const k of [j,j+1,j+2])faces.push(k-4,k,k-3,k,k+1,k-3);
-    }
-  }
-  const rim=new T.BufferGeometry();
-  rim.setAttribute('position',new T.Float32BufferAttribute(skirt,3));
-  rim.setAttribute('uv',new T.Float32BufferAttribute(regionalUV,2));
-  rim.setIndex(faces);rim.computeVertexNormals();
-  const region=new T.MeshStandardMaterial({color:0x697b4b,roughness:1,side:T.DoubleSide});
-  mesh(group,'Extrapolated terrain rim',rim,region,false);
-  if(typeof document!=='undefined'){
-    new T.TextureLoader().load('./new-albany/naip-region.jpg',map=>{
-      map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
-      region.map=map;region.color.set(0xf1f1e4);region.needsUpdate=true;invalidate();
-    });
-  }
-  // Terrain apron is outside the mapped sector, not part of the city survey.
-  mesh(group,'Landscape beyond survey',new T.PlaneGeometry(16000,16000).rotateX(-Math.PI/2),
-    new T.MeshStandardMaterial({color:0x566e3c} ),false).position.y=-24;
+function* landscape(group){
   const geometry=blocks(group);
   // Edges follow county polylines. County pavement is a line survey of BOTH
   // curbs, not a road-centre trace. Never extrude each line into a whole road.
   const styles={trail:[.15,.04,0xb7b29b],curb:[.23,.105,0xb0afa4],creek:[3.7,.04,0x426966]};
   for(const [type,coords] of survey.lines){
+    yield;
     const [width,y,color]=styles[type];
     for(let i=2;i<coords.length;i+=2){
       const x=coords[i-2]/10,z=coords[i-1]/10,dx=coords[i]/10-x,dz=coords[i+1]/10-z;
@@ -97,10 +36,9 @@ function landscape(group,invalidate){
     }
   }
   // Proposed frontage. The parcel apron and footpath grade into Main Street.
-  const edge=[[-207,421],[-195,431],[-177,439.5],[-159,444],[-145,447.7],[-132,451.3],[-120,454],[-107,456],[-95,457.5],[-65,460.1]];
   // Follow the camber across the full width, not just the centreline.
   // Share vertices between consecutive samples to prevent cracks at bends.
-  const path=new T.SplineCurve(edge.map(([x,z])=>new T.Vector2(x,z)));
+  const path=frontage;
   const bands=[-5.8,-3,0,.5,3,6,7.47,7.65,9,12,15.2];
   const vertices=[],indices=[],colors=[];
   for(let i=0;i<=90;i++){
@@ -365,12 +303,13 @@ function serviceStacks(batch,coords,faces,base,axis){
   }
 }
 
-function buildings(group){
+function* buildings(group){
   const rp=[],ri=[],rc=[],wp=[],wi=[],wc=[],uv=[];
   const slate=[0x585a5b,0x4c5055,0x7c7972,0x616669,0x716d62];
   const trim=blocks(group),joinery=blocks(group),glassBatch=windowBatch(group),contact=footing(group);
   const roofUV=[];
   for(const [id,datum,,coords,triangles,rings,,tone] of survey.buildings){
+    yield;
     const base=datum/10,start=rp.length/3;
     const landmark=[459313,461448,461403].includes(id);
     const style=landmark?0:[0,1,0,3,2,1][id%6];
@@ -449,6 +388,7 @@ function buildings(group){
     ['Village Center · surveyed roof relief',rp,ri,rc,slates()],
     ['Village Center · masonry and clapboard',wp,wi,wc,facade()]
   ]){
+    yield;
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
@@ -456,12 +396,13 @@ function buildings(group){
     geo.setIndex(indices);geo.computeVertexNormals();
     mesh(group,name,geo,new T.MeshStandardMaterial({vertexColors:true,map,side:T.DoubleSide,roughness:.82}));
   }
+  yield;
   trim.draw('Limestone parapets and cornices');
   joinery.draw('Village · limestone reveals, storefronts and shades');
   glassBatch.draw();contact.draw();
 }
 
-function grove(group){
+function* grove(group){
   const wind=group.userData.villageWind={value:0};
   const stations=[],close=[],mid=[],shade=[];
   // Index nearby pavement and stream samples once. Canopy maxima often
@@ -523,6 +464,7 @@ function grove(group){
     return [x,z];
   }
   for(let i=0;i<survey.trees.length;i+=4){
+    if(i%256===0)yield;
     const x=survey.trees[i],z=survey.trees[i+1],h=survey.trees[i+3]/10;
     // A canopy peak may overhang the bridge. Keep the original survey
     // point, but anchor the inferred trunk clear of the walking surface.
@@ -586,6 +528,7 @@ function grove(group){
     return tint.fromArray(colors[k]).multiplyScalar(1+.16*Math.sin(x+z*3.7));
   }
   for(const batch of batches.values()){
+    yield;
     const m=new T.InstancedMesh(leaves,canopyMaterial,batch.length);
     const stems=new T.InstancedMesh(trunk,woodMaterial,batch.length);
     m.name='Canopy peaks · USGS 3DEP';stems.name='Village canopy trunks';
@@ -597,6 +540,7 @@ function grove(group){
     });
     m.castShadow=m.receiveShadow=true;group.add(m,stems);
   }
+  yield;
   const templates=speciesTemplates(),bark=barkMaterial();
   // The highest-detail stands are near entrances and under the bridge
   // camera. Beyond those, keep a branching trunk and a smaller crown mesh.
@@ -610,6 +554,7 @@ function grove(group){
     }
   }
   for(const [species,trees] of bySpecies){
+    yield;
     const {wood,leaves,crown}=templates[species];
     const stems=new T.InstancedMesh(wood,bark,trees.length);
     const foliage=new T.InstancedMesh(leaves,canopyMaterial,trees.length);
@@ -626,6 +571,7 @@ function grove(group){
   // Soft contact darkening follows the slope independently of shadow-map
   // resolution. A short inner ring tucks the flare of each root into grade.
   const p=[],col=[],tri=[];
+  yield;
   for(const [x,,z,,r] of shade){
     const start=p.length/3;
     p.push(x,heightAt(x,z)+.024,z);col.push(.025,.04,.015,.49);
@@ -778,27 +724,84 @@ function landmarks(group){
   b.draw('Market Square library · Hinson Amphitheater · Rose Run crossing');
 }
 
-export function createNewAlbany(invalidate=()=>{}){
-  const group=new T.Group();group.name='New Albany, Ohio · Village Center';
-  landscape(group,invalidate);buildings(group);landmarks(group);
-  const occupied=grove(group);
-  addStreets(group,heightAt,survey);
-  const channel=waterfront(group,heightAt);
-  const {parking,fixtures}=publicRealm(group,heightAt,blocks,occupied,plantingAxes);
-  const parked=addParkedCars(group,parking);
+// Both paths build the identical city. The connected map can keep rendering
+// the aerial survey and responding to gestures between batches of work.
+export function createNewAlbany(invalidate=()=>{},overview){
+  const work=buildTown(invalidate,overview);
+  let step=work.next();
+  while(!step.done)step=work.next();
+  return step.value;
+}
+
+export async function prepareNewAlbany(invalidate=()=>{},overview){
+  const work=buildTown(invalidate,overview);
+  let deadline=performance.now()+8;
+  for(let step=work.next();;step=work.next()){
+    if(step.done)return step.value;
+    if(performance.now()<deadline)continue;
+    if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+    else await new Promise(resolve=>setTimeout(resolve,0));
+    deadline=performance.now()+8;
+  }
+}
+
+function* buildTown(invalidate,overview){
+  const group=overview?.group??new T.Group();group.name='New Albany, Ohio · Village Center';
+  if(!overview)createTownGround(group,invalidate);
+  const staging=overview?new T.Group():group;
+  yield* landscape(staging);
+  yield* buildings(staging);
+  landmarks(staging);
+  yield;
+  const occupied=yield* grove(staging);
+  yield;
+  addStreets(staging,heightAt,survey);
+  yield;
+  const channel=waterfront(staging,heightAt);
+  yield;
+  const {parking,fixtures}=publicRealm(staging,heightAt,blocks,occupied,plantingAxes);
+  yield;
+  const parked=addParkedCars(staging,parking);
+  yield;
   // Preserve the skyline at all ranges. Retire features smaller than
   // a pixel on approach to the overhead views.
   const smallParts=['Village · limestone reveals, storefronts and shades',
     'Village · sash glass','Village · occupied rooms','Rose Run · tufted sedges',
-    'Rose Run · shrub layer'].map(name=>group.getObjectByName(name)).filter(Boolean);
+    'Rose Run · shrub layer'].map(name=>staging.getObjectByName(name)).filter(Boolean);
   const trim=parked.children.filter(m=>m.name==='Rolling tyres'||m.name==='Trim and accessories');
-  const move=addLife(group,heightAt,roadRoutes,walkRoutes);
+  const move=addLife(staging,heightAt,roadRoutes,walkRoutes);
   const local=new T.Vector3();
+  // Attach only when complete. Keep layers hidden until the first camera
+  // update so even an intervening frame cannot draw two sets of roofs.
+  const details=overview?staging.children.slice():[];
+  if(overview){
+    group.userData.villageWind=staging.userData.villageWind;
+    for(const item of details){item.visible=false;group.add(item);}
+  }
+  let nearby;
   let lastTime=-1,lastPhase,usedCamera=false;
   const previousRotation=new T.Quaternion(),projection=new T.Matrix4();
   const localClip=new T.Matrix4(),frustum=new T.Frustum();
   const previous=new T.Vector3(Infinity,0,0);
   function update(t,position,phase,camera){
+    if(overview){
+      local.copy(position).sub(group.position);
+      // Slant distance from the nearest edge keeps the village in detail
+      // while walking anywhere inside the survey. Leave a hysteresis band
+      // to absorb pinch rebounds and camera damping.
+      const distance=Math.hypot(Math.max(0,Math.abs(local.x)-853),local.y,Math.max(0,Math.abs(local.z)-777));
+      const next=distance<(nearby?860:720);
+      if(next!==nearby){
+        nearby=next;
+        overview.aerial.visible=!nearby;
+        for(const item of details)item.visible=nearby;
+        for(const item of group.children){
+          if(item.userData.panelCount||item.name==='Neighborhood solar exchange meter')item.visible=nearby;
+        }
+        lastTime=-1;
+      }
+      if(!nearby)return;
+    }
     // A stationary reduced-motion view keeps its GPU buffers unchanged.
     if(t===lastTime&&phase===lastPhase&&position.equals(previous)&&usedCamera===!!camera&&
       (!camera||(camera.quaternion.equals(previousRotation)&&camera.projectionMatrix.equals(projection))))return;
@@ -821,6 +824,6 @@ export function createNewAlbany(invalidate=()=>{}){
     fixtures.material.emissiveIntensity=phase==='dusk'?2.7:phase==='dawn'?.84:.03;
     if(group.userData.villageWind)group.userData.villageWind.value=t;
   }
-  return {group,update,heightAt,lots:homes.map(([x,z,rotation])=>({x,z,rotation})),
+  return {group,update,heightAt,rimHeight,lots:homes.map(([x,z,rotation])=>({x,z,rotation})),
     buildings:survey.buildings.length,canopy:survey.trees.length/4,datum:survey.datum};
 }

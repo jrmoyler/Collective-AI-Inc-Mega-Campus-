@@ -283,10 +283,10 @@ export function bindExperience(api) {
     if (link.facility) {
       api.select(link.facility, link.floor ?? 0, {room:link.room});
       if (!api.graphicsReady) return;
-      if (link.view && !link.inside) click(link.view);
+      if (link.view && !link.inside) click(link.view==='region'?'region-fit':link.view);
       else api.focus();
       if (link.inside) click('enter');
-    } else if (link.view && api.graphicsReady) click(link.view);
+    } else if (link.view && api.graphicsReady) click(link.view==='region'?'region-fit':link.view);
     else if (api.graphicsReady && shouldShowOnboarding({ storage, search: location.search, automated: navigator.webdriver })) {
       $('#welcome').hidden = false;
       $('#welcome-title')?.focus({ preventScroll: true });

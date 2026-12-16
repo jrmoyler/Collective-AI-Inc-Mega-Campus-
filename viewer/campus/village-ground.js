@@ -31,7 +31,10 @@ export function groundFinish(mat){
         cover*=.82+.36*blade;
         // Let the distant field boundaries meet the regional ortho at the rim.
         float edge=smoothstep(.415,.5,max(abs(vMapUv.x-.5),abs(vMapUv.y-.5)));
-        diffuseColor.rgb*=mix(cover,texture2D(map,vMapUv).rgb,.08+.92*edge);
+        // At regional scale, mips blend whole roads into the lawn signal.
+        // Bring the surveyed street grid back before the close meshes retire.
+        float aerial=.67*smoothstep(440.,1550.,length(vViewPosition));
+        diffuseColor.rgb*=mix(cover,texture2D(map,vMapUv).rgb,.08+.92*max(edge,aerial));
       #endif`);
   };
   mat.addEventListener('dispose',()=>grain.dispose());

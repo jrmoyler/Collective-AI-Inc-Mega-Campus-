@@ -1,3 +1,4 @@
+import {TOWN_X} from './region-layout.js';
 import {createSkyline} from './skyline.js';
 import {woodlandDetail} from './woodland.js';
 import {inEnergyYard} from './energy-sites.js';
@@ -66,6 +67,12 @@ function grassDetailTexture(){
  });
 }
 
+// The town's 1.3x regional terrain skirt ends on this joint. Keep the
+// survey out of the initial campus bundle while matching all 656 edges.
+const rimX=853*1.3,rimZ=777*1.3;
+const rimDistance=(x,z)=>Math.max(Math.abs(x-TOWN_X)-rimX,Math.abs(z)-rimZ);
+const eastJunction=(x,z)=>x>493&&z>161&&z<184;
+
 // Ground: large-scale meadow variation, canopy shade/mulch, mowing stripes on
 // the campus lawn and a grass-blade detail layer that appears at close range.
 function groundMaterial(site,{stripes=0}={}){
@@ -103,7 +110,11 @@ function groundMaterial(site,{stripes=0}={}){
   float gPatch=lsNoise(gp*3.3)*.6+lsNoise(gp*11.0)*.4;
   gCol*=mix(1.0,.30+.95*gDetail+.45*gPatch,gNear);
   gCol+=vec3(.019,.021,.004)*smoothstep(.54,.75,gPatch)*gNear;
-  diffuseColor.rgb=gCol;`);
+  // Join the survey skirt at the same linear meadow tint. The replacement
+  // surface used during loading keeps the meadow variation inside the joint.
+  vec2 edge=abs(gp-vec2(${TOWN_X.toFixed(2)},0.))-vec2(${rimX.toFixed(2)},${rimZ.toFixed(2)});
+  float margin=abs(max(edge.x,edge.y));
+  diffuseColor.rgb=mix(vec3(${new T.Color(0x577138).toArray().join(',')}),gCol,smoothstep(0.,68.,margin));`);
  };
  m.customProgramCacheKey=()=>'landscape-ground';
  return m;
@@ -370,7 +381,55 @@ function ribbon(pts,width,closed,y=0.22){
 export function outerTerrainHeight(x,z){
  const radius=Math.hypot(x/(SITE.width*.52),z/(SITE.depth*.52));
  const u=T.MathUtils.clamp((radius-1.4)/.65,0,1),fade=u*u*(3-2*u);
- return fade*(8+5*Math.sin(x*.006+z*.002)+3*Math.cos(z*.009-x*.002));
+ const joint=T.MathUtils.smoothstep(rimDistance(x,z),25,165);
+ return fade*joint*(8+5*Math.sin(x*.006+z*.002)+3*Math.cos(z*.009-x*.002));
+}
+
+// Terrain spans the entire far field, with an exact opening for New Albany.
+// A flat fan closes the opening until the survey is ready or if loading fails.
+// The two surfaces meet along identical vertices, with no coplanar overlap.
+function regionalGround(site){
+ const group=new T.Group();group.name='Regional ground';
+ const axis=(from,to,count)=>Array.from({length:count+1},(_,i)=>from+(to-from)*i/count);
+ const west=TOWN_X-rimX,east=TOWN_X+rimX;
+ const left=[...axis(-9000,-1400,12).slice(0,-1),...axis(-1400,west,96).slice(0,-1)];
+ const right=[...axis(east,east+240,8).slice(1),...axis(east+240,9000,12).slice(1)];
+ const north=[...axis(-9000,-1250,12).slice(0,-1),...axis(-1250,-rimZ,12).slice(0,-1)];
+ const xs=[...left,...axis(west,east,172),...right];
+ const zs=[...north,...axis(-rimZ,rimZ,156),...north.map(z=>-z).reverse()];
+ const x0=left.length,x1=x0+172,z0=north.length,z1=z0+156;
+ const pos=[],idx=[],fanPos=[TOWN_X,0,0],fanIdx=[];
+ const geometry=(positions,indices)=>{
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setIndex(indices);g.computeVertexNormals();
+  return g;
+ };
+ let previous=[];
+ for(let j=0;j<zs.length;j++){
+  const row=[],z=zs[j];
+  for(let i=0;i<xs.length;i++){
+   if(i>x0&&i<x1&&j>z0&&j<z1)continue;
+   const x=xs[i],v=pos.length/3;
+   row[i]=v;pos.push(x,outerTerrainHeight(x,z),z);
+   if(!i||!j||(i>x0&&i<=x1&&j>z0&&j<=z1))continue;
+   idx.push(previous[i-1],row[i-1],previous[i],previous[i],row[i-1],v);
+  }
+  previous=row;
+ }
+ for(let i=x0;i<x1;i++)fanPos.push(xs[i],0,-rimZ);
+ for(let j=z0;j<z1;j++)fanPos.push(east,0,zs[j]);
+ for(let i=x1;i>x0;i--)fanPos.push(xs[i],0,rimZ);
+ for(let j=z1;j>z0;j--)fanPos.push(west,0,zs[j]);
+ const count=fanPos.length/3-1;
+ for(let i=1;i<=count;i++)fanIdx.push(0,i%count+1,i);
+ const material=groundMaterial(site);
+ const ground=new T.Mesh(geometry(pos,idx),material);
+ const meadow=new T.Mesh(geometry(fanPos,fanIdx),material);
+ ground.name='forest-floor';meadow.name='Town meadow';
+ ground.receiveShadow=meadow.receiveShadow=true;
+ group.add(ground,meadow);
+ return {group,meadow};
 }
 
 // Individual landscape basins retain canonical siting and their clearance envelope.
@@ -437,12 +496,15 @@ export function createLandscape(){
  const curbGeos=[],walkGeos=[];
  roadInfo.forEach((r,ri)=>{
   const {samples,hw}=r;
-  const junction=samples.map(p=>roadClearance(p.x,p.z,ri)<.8?1:0);
+  const junction=samples.map(p=>roadClearance(p.x,p.z,ri)<.8||eastJunction(p.x+hw,p.z)?1:0);
   const asphalt=new T.Mesh(sweep(samples,[{o0:-hw,y0:.16,o1:hw,y1:.16,face:'up'}],{junction}),asphaltMaterial(hw,ri));
   asphalt.name='asphalt';asphalt.receiveShadow=true;root.add(asphalt);
   for(const side of [-1,1]){
    // Kerbs and footways stop where they would cross another carriageway.
-   const blocked=samples.map(p=>roadClearance(p.x+p.nx*(hw+1.5)*side,p.z+p.nz*(hw+1.5)*side,ri)<3.2);
+   const blocked=samples.map(p=>{
+    const x=p.x+p.nx*(hw+1.5)*side,z=p.z+p.nz*(hw+1.5)*side;
+    return eastJunction(x,z)||roadClearance(x,z,ri)<3.2;
+   });
    walkEdges.push({samples,side,hw,blocked});
    const skip=i=>blocked[i];
    curbGeos.push(sweep(samples,[{o0:hw,y0:.12,o1:hw,y1:.3,face:'in'},{o0:hw,y0:.3,o1:hw+.3,y1:.3,face:'up'}],{side,skip}));
@@ -458,7 +520,7 @@ export function createLandscape(){
  const curbs=new T.Mesh(mergeOrEmpty(curbGeos),curbMat);curbs.name='curbs';curbs.receiveShadow=true;curbs.castShadow=true;root.add(curbs);
  const sidewalk=new T.Mesh(mergeOrEmpty(walkGeos),paverMat);sidewalk.name='walk';sidewalk.receiveShadow=true;root.add(sidewalk);
  // Crossings, stop bars, tactile paving, gullies and access covers (5 draws).
- const streetscape=createStreetscape(roadInfo,roadClearance,(x,z)=>FACILITIES.some(f=>Math.abs(x-f.x)<f.w/2+2&&Math.abs(z-f.z)<f.d/2+2));root.add(streetscape.root);
+ const streetscape=createStreetscape(roadInfo,roadClearance,(x,z)=>eastJunction(x,z)||FACILITIES.some(f=>Math.abs(x-f.x)<f.w/2+2&&Math.abs(z-f.z)<f.d/2+2));root.add(streetscape.root);
 
  // ---- Water: connected ponds, channels and fountains ----
  const waterMat=waterMaterial(waterUniforms);
@@ -641,7 +703,9 @@ export function createLandscape(){
  const ovalRx=SITE.width*.52,ovalRz=SITE.depth*.52;
  // Clearance for a crown of radius r: facades, pond promenades, kerbs/footways.
  const clear=(x,z,r)=>{
-  if(inEnergyYard(x,z,r))return false;
+  if(inEnergyYard(x,z,r)||rimDistance(x,z)<r+2)return false;
+  // Preserve the connector's shoulder and sightlines from the east gate.
+  if(x>=485-r&&Math.abs(z-175+(x-485)*.244)<22+r)return false;
   for(const f of FACILITIES)if(Math.abs(x-f.x)<f.w*.5+2+r*.7&&Math.abs(z-f.z)<f.d*.5+2+r*.7)return false;
   for(const [lakeIndex,[lx,lz,rx,rz]] of LAKES.entries()){
    const a=Math.atan2((z-lz)/rz,(x-lx)/rx),s=shoreRadius(lakeIndex,-a),m=4.4+r*.45;
@@ -754,20 +818,8 @@ export function createLandscape(){
  const site={texture:siteTexture,min:siteMin,size:siteExtent,grass:grassDetailTexture()};
 
  // ---- Ground ----
- const terrain=new T.PlaneGeometry(18000,18000,160,160);terrain.rotateX(-Math.PI/2);
- const terrainPositions=terrain.attributes.position;
- // Preserve ~20m sampling around the forest; use only the outer 20% of grid
- // intervals for the distant apron. Uniform 112m cells made trees float above
- // the analytic hills used for root placement.
- const terrainAxis=(value,central)=>{const u=Math.abs(value)/9000;return Math.sign(value)*(u<=.8?u/.8*central:central+(u-.8)/.2*(9000-central));};
- for(let i=0;i<terrainPositions.count;i++){
-  const x=terrainAxis(terrainPositions.getX(i),1400),z=terrainAxis(terrainPositions.getZ(i),1250);
-  terrainPositions.setXYZ(i,x,outerTerrainHeight(x,z),z);
- }
- terrain.computeVertexNormals();
- // A continuous receiving surface extends beyond the far fog plane.
- const ground=new T.Mesh(terrain,groundMaterial(site));
- ground.receiveShadow=true;ground.name='forest-floor';root.add(ground);
+ const {group:groundGroup,meadow}=regionalGround(site);
+ root.add(groundGroup);
  const oval=new T.Shape();oval.absellipse(0,0,SITE.width*.52,SITE.depth*.52,0,Math.PI*2,false,0);
  const ovalGeo=new T.ShapeGeometry(oval,64);ovalGeo.rotateX(-Math.PI/2);
  const campusPad=new T.Mesh(ovalGeo,groundMaterial(site,{stripes:1}));campusPad.position.y=.04;campusPad.receiveShadow=true;campusPad.name='campus-lawn';root.add(campusPad);
@@ -849,7 +901,7 @@ export function createLandscape(){
   const n=lampEvery;
   for(let i=0;i<n;i++){
    const p=r.curve.getPoint(i/n),v=r.curve.getTangent(i/n);
-   for(const side of [-1,1]){const x=p.x-v.z*(r.width/2+4.2)*side,z=p.z+v.x*(r.width/2+4.2)*side;if(!insideLake(x,z,4.5)&&channelClearance(x,z)>1)lampPosts.push({x,z,yaw:Math.atan2(v.z*side,-v.x*side)});}
+   for(const side of [-1,1]){const x=p.x-v.z*(r.width/2+4.2)*side,z=p.z+v.x*(r.width/2+4.2)*side;if(!eastJunction(x,z)&&!insideLake(x,z,4.5)&&channelClearance(x,z)>1)lampPosts.push({x,z,yaw:Math.atan2(v.z*side,-v.x*side)});}
   }
  }
  // A tapered shaft and swept outreach arm throw light over the carriageway.
@@ -876,7 +928,8 @@ export function createLandscape(){
 
  root.add(b.finish('roads-gardens-street-furniture'));
  return {
-  root,roads,kineticMats,overlooks,lakeY,channelY,
+  root,groundGroup,roads,kineticMats,overlooks,lakeY,channelY,
+  setTownVisible(visible){meadow.visible=!visible;},
   get fountainsEnabled(){return spray.visible;},
   setFountains(enabled){
    spray.visible=foam.visible=Boolean(enabled);

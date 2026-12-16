@@ -57,7 +57,7 @@ function detailTiles(source){
 
 export function partitionTown(group){
  for(const source of group.children){
-  if(!source.isMesh||source.children.length)continue;
+  if(!source.isMesh||source.children.length||source.userData.keepWhole)continue;
   const tiles=source.isInstancedMesh?
     (details.has(source.name)?detailTiles(source):[]):
     (surfaces.has(source.name)?surfaceTiles(source):[]);
