@@ -40,7 +40,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
  const vehicle=()=>$('vehicle-class').value;
  const aircraft=()=>$('aircraft').value;
  function change(){last=-Infinity;invalidate();}
- const district=districtView({scene,camera,controls,infrastructure,getPhase,prepareGeometry,invalidate,onChange:change});
+ const district=districtView({scene,camera,controls,infrastructure,getPhase,prepareGeometry,invalidate,onChange:change,reframe:()=>frame(true)});
  const card=$('field-panel'),tabs=$('field-tabs'),buttons=views.map($);
  const metrics=Array.from(card.querySelectorAll('dl div'));
  const metric=(index,name,value)=>{
@@ -82,9 +82,11 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
    note=GARDENS[garden].name+' · Gross rain on seven basin footprints, before losses or treatment.';
   }
   if($('field-note').textContent!==note)$('field-note').textContent=note;
-  $('field-clock').textContent=new Date(time.seconds*1000).toISOString().slice(11,19);
-  $('field-pause').textContent=time.paused?'Play':'Pause';
-  $('field-step').hidden=!time.paused;
+  const seconds=new Date(time.seconds*1000).toISOString().slice(11,19);
+  const label=time.paused?'Play':'Pause';
+  if($('field-clock').textContent!==seconds)$('field-clock').textContent=seconds;
+  if($('field-pause').textContent!==label)$('field-pause').textContent=label;
+  if($('field-step').hidden===time.paused)$('field-step').hidden=!time.paused;
  }
  function stop(restore=true){
   if(!active)return;
@@ -127,15 +129,21 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   $('field-water').hidden=kind!=='water';
   document.body.classList.add('watching');card.hidden=false;
   for(const b of buttons)b.setAttribute('aria-pressed',String(kind===b.id));
-  district.select(kind);frame();setView(kind);announce(titles[kind]+' simulation');invalidate();
+  district.select(kind);refresh();frame(true);setView(kind);
+  announce(kind==='new-albany'?'Explore New Albany':titles[kind]+' simulation');invalidate();
  }
- function frame(){
+ function frame(force=false){
   // Use the open portion of the screen, including after rotating a phone.
-  if(!active)return;
+  if(!active||district.walking)return;
   const w=innerWidth,h=innerHeight,bottom=card.getBoundingClientRect(),top=tabs.getBoundingClientRect();
   const sidePanel=bottom.right<w*.5;
   const x=sidePanel?(bottom.right+w)/2:w/2;
   const y=(top.bottom+(sidePanel?h:bottom.top))*.5;
+  // A changing speed, cargo phase or energy total can wrap one extra line.
+  // Keep a stationary subject still while the telemetry text changes.
+  const view=camera.view;
+  if(!force&&view?.enabled&&view.fullWidth===w&&view.fullHeight===h&&
+   view.offsetX===w/2-x&&Math.abs(view.offsetY-(h/2-y))<14)return;
   camera.setViewOffset(w,h,w/2-x,h/2-y,w,h);
   invalidate();
  }
@@ -144,10 +152,10 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   frame();
   if(previousWidth!==innerWidth||previousHeight!==innerHeight){
    previousWidth=innerWidth;previousHeight=innerHeight;
-   district.aim();
+   if(!district.walking&&!district.roamed)district.aim();
   }
  });
- resize.observe(card);resize.observe(tabs);
+ resize.observe(card);resize.observe(tabs);resize.observe(document.documentElement);
  function updateCamera(){
   if(!active)return;
   if(district.active)return;
@@ -187,7 +195,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   time.setPaused(true);
   time.step(seconds,fleets.root.visible);
   updateCamera();
-  fleets.update(time.fleetSeconds,camera.position);
+  fleets.update(time.fleetSeconds,camera.position,district.city);
   refresh();last=time.seconds;invalidate();
  }
  $('field-step').onclick=()=>seek(5);
@@ -201,8 +209,9 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
  $('field-light').onclick=()=>cycleSolar();
  $('field-save').onclick=download;
  return {
-  get active(){return active;},get exploring(){return district.active;},get power(){return district.state;},time,stop,snapshot,
-  before(dt){time.tick(dt,fleets.root.visible);district.update(time.seconds);updateCamera();},
+  get district(){return district;},
+  get active(){return active;},get exploring(){return district.active;},get power(){return district.state;},time,start,stop,snapshot,
+  before(dt){time.tick(dt,fleets.root.visible);district.update(time.seconds,dt);updateCamera();},
   after(){
    if(!active)return;
    rain(time.seconds,time.rain/15,GARDENS[garden]);

@@ -46,10 +46,11 @@ test('equipment stays batched, finite and responsive to reserve depletion and ou
  const colors=()=>mesh.instanceColor.array.slice();
  const power=districtPower(),outage=districtPower({island:true,phase:'dusk'});
  update(1,power);
- const base=colors(),rotated=fans.instanceMatrix.array.slice();
+ const base=colors(),rotated=fans.instanceMatrix.array.slice(),version=fans.instanceMatrix.version;
  update(1,power);
  assert.deepEqual(colors(),base);
  assert.deepEqual(fans.instanceMatrix.array,rotated,'paused fans moved');
+ assert.equal(fans.instanceMatrix.version,version,'paused fans requested another matrix upload');
  update(2,outage);
  assert.notDeepEqual(colors(),base);
  assert.notDeepEqual(fans.instanceMatrix.array,rotated);

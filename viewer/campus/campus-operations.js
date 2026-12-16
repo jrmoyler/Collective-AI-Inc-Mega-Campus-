@@ -72,10 +72,24 @@ export function trackingShot(kind,subject,portrait,angle=0){
   }
   const size={shuttle:[12,1.35],freight:[18,1.75],rover:[2.82,.33],survey:[subject.model?1.55:5.6,-.025],terra:[subject.model?1.55:5.6,-.025]}[kind];
   if(size){
-    const [distance,height]=size,r=distance*(portrait?1.58:1);
-    const yaw=[.77,2.38,-1.14][angle],a=r*Math.cos(yaw),b=r*Math.sin(yaw);
+    const ring=kind==='shuttle'||kind==='freight';
+    const [distance,height]=size,r=distance*(portrait?(ring&&angle!==2?1.48:1.58):1);
+    const yaw=[.77,2.38,-1.14][angle];
+    let a=r*Math.cos(yaw),b=r*Math.sin(yaw),rise=r*(angle===2?.56:.24);
+    // Both tracked vehicles use the ring's +3 m lane. A radius-only
+    // portrait zoom put the camera as far as 24 m off the centreline,
+    // through trees, lamps and CF-26. Keep the eye above the carriageway.
+    // Move the excess sideways reach along the lane for front/rear views
+    // and upwards for the overhead shot, preserving the framing distance.
+    if(ring&&angle===2){
+      const lateral=Math.max(-10.5,b);
+      rise=Math.sqrt(rise*rise+b*b-lateral*lateral);b=lateral;
+    }else if(ring){
+      b=Math.min(7.3,b);
+      a=Math.sign(a)*Math.sqrt(r*r-b*b);
+    }
     const length=Math.hypot(fx,fz)||1;
-    return {position:[x+(a*fx-b*fz)/length,y+height+r*(angle===2?.56:.24),z+(a*fz+b*fx)/length],
+    return {position:[x+(a*fx-b*fz)/length,y+height+rise,z+(a*fz+b*fx)/length],
             target:[x,y+height,z]};
   }
   const [sx,,sz]=roadSide??[-fz,0,fx];

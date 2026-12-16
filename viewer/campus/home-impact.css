@@ -1,0 +1,54 @@
+#town-impact {
+  font-size: 12px;
+  line-height: 1.45;
+  border-block: 1px solid var(--line);
+  margin-block: 6px;
+}
+#town-impact summary {
+  color: #e2bb66;
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 12px;
+  font-size: 13px;
+}
+#town-impact summary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+#town-impact summary span {
+  float: right;
+  color: #d4dfec;
+}
+#town-impact table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+#town-impact caption {
+  text-align: left;
+  color: #acc9da;
+  padding-bottom: 4px;
+}
+#town-impact :is(th,td) {
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
+}
+#town-impact th {
+  font-weight: 500;
+}
+#town-impact th:first-child {
+  text-align: left;
+}
+#town-impact th[aria-current=true] {
+  color: var(--teal);
+  border-color: currentColor;
+}
+#town-impact td {
+  font-family: var(--mono);
+}
+#town-impact p {
+  margin-block: 7px;
+}
+#town-impact .home-reserve {
+  color: #acc9da;
+}

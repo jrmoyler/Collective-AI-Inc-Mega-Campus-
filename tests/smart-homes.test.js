@@ -7,6 +7,8 @@ import {FACILITIES} from '../viewer/campus/data.js';
 import {createFacility} from '../viewer/campus/buildings.js';
 import {loadHomes,placePrototype} from '../viewer/campus/smart-homes.js';
 import {disposeSceneResources} from '../viewer/campus/render-lifecycle.js';
+import {homeLots} from '../viewer/campus/town-map-lots.js';
+import {installFeeder} from '../viewer/campus/feeder.js';
 import {districtPower} from '../viewer/campus/district-power.js';
 
 test('Terra Axis roof geometry matches the four modeled meters and fits the proposed lots',async()=>{
@@ -26,6 +28,7 @@ test('Terra Axis roof geometry matches the four modeled meters and fits the prop
     assert.equal(panelCount*400,meters[i].solarKWp*1000);
     assert.equal(home.userData.solarKWp,meters[i].solarKWp);
     assert.ok(cells.material.map.image.width>128);
+    assert.ok(cells.material.polygonOffsetUnits<0);
     // On each pitched rack, all four PV corners must sit above the roof
     // and face the street with a consistent rise across a module.
     cells.updateMatrixWorld(true);
@@ -78,4 +81,40 @@ test('Terra Axis roof geometry matches the four modeled meters and fits the prop
   });
   assert.deepEqual(disposeSceneResources(scene).errors,[]);
   assert.deepEqual(counts,[1,1,1]);
+});
+
+test('Free exploration keeps meter lights in sync and pulses vanish at route seams',()=>{
+ const group=new Group();
+ const homes=homeLots.map((_,i)=>{
+  const home=new Group(),shell=new Group();
+  shell.userData.landscape=false;
+  home.name='House '+i;
+  home.add(shell);
+  return home;
+ });
+ const run=installFeeder(group,homeLots.map(([x,z,rotation])=>({x,z,rotation})),homes);
+ const feeder=group.getObjectByName('Proposed solar feeder • point of common coupling');
+ const indicators=homes[0].getObjectByName('House 0 · meter lights');
+ const [,soc,charger]=indicators.children;
+ const pulse=feeder.children[1];
+ const demand=districtPower({phase:'dusk',ev:true});
+ run(0,demand,false);
+ assert.equal(feeder.visible,false);
+ assert.equal(soc.scale.z,demand.homes.dwellings[0].soc);
+ assert.equal(charger.material.color.getHex(),0x22efc6);
+ run(0,demand,true);
+ assert.ok(pulse.visible);
+ assert.equal(pulse.scale.x,0);
+ run(.6,demand,true);
+ assert.equal(pulse.scale.x,1);
+ const position=pulse.position.clone();
+ run(1,demand,true);
+ assert.notDeepEqual(pulse.position,position);
+ run(.6,demand,true);
+ assert.deepEqual(pulse.position,position);
+ homes[0].children[0].visible=false;
+ run(1,districtPower({island:true}),true);
+ assert.equal(indicators.visible,false);
+ assert.equal(charger.material.color.getHex(),0x162939);
+ assert.equal(pulse.visible,false);
 });

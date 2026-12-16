@@ -8,7 +8,8 @@
     "test:browser": "node scripts/check-campus-browser.mjs",
     "test:district": "node scripts/check-district.mjs",
     "test:operations": "node scripts/check-campus-operations.mjs",
-    "test:sections": "node scripts/check-sections.mjs"
+    "test:sections": "node scripts/check-sections.mjs",
+    "test:explore": "node scripts/check-town-explore.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^9.26.2",

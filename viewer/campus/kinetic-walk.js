@@ -222,7 +222,7 @@ export function createKineticWalk(roads){
  // Each strip has its own 30 J buffer. Feed the 5 W marker lights from
  // storage, routing surplus directly to the lamps as a brighter pulse.
  const remaining=(r,t)=>Math.max(0,r.stored-LIGHT_W*Math.max(0,t-r.at));
- function update(t,androids,eye){
+ function update(t,androids,eye,offsite=false){
   if(!Number.isFinite(t)||t<0)return;
   if(t<previous)reset();
   const hits=[];
@@ -252,7 +252,7 @@ export function createKineticWalk(roads){
   while(recent.length&&recent[0].time<=t-WINDOW+1e-9)recent.shift();
   for(const r of routes)r.charge=remaining(r,t);
   previous=t;
-  draw(t,eye);
+  if(!offsite)draw(t,eye);
  }
  function telemetry(){
   const joules=steps*RECOVERED,bufferJoules=routes.reduce((n,r)=>n+r.charge,0);

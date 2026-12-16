@@ -20,6 +20,13 @@ test('Village activity is deterministic on pause, camera changes and seek',()=>{
  assert.ok(cars>50&&bikes>0&&walkers>100);
  assert.ok(root.children.length<=10);
  const start=state(root);
+ const contacts=root.getObjectByName('Contact shadows');
+ const coverage=()=>contacts.geometry.attributes.coverage.array.slice(0,contacts.count);
+ const initial=coverage();
+ assert.ok(initial.some(alpha=>alpha>0&&alpha<255));
+ for(const part of root.children){
+  assert.equal(part.geometry.attributes.coverage.count,part.instanceMatrix.count);
+ }
  update(.21);
  for(const name of ['Rolling tyres','People · articulated limbs','Bicycle rims']){
   const index=root.children.findIndex(m=>m.name===name);
@@ -34,6 +41,7 @@ test('Village activity is deterministic on pause, camera changes and seek',()=>{
  assert.equal(root.getObjectByName('People · articulated limbs').count,0);
  update(0);
  assert.deepEqual(state(root),start);
+ assert.deepEqual(coverage(),initial);
 });
 
 test('Cars stay separated on opposite lanes and walkers follow the raised Rose Run deck',()=>{

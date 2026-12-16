@@ -9,16 +9,24 @@ test('Village streets batch raised kerbs, walks, crossings and asphalt at terrai
   const grade=(x,z)=>.05*x-.03*z;
   const {geometry}=addStreets(group,grade,survey);
   assert.equal(group.children.length,1);
-  assert.ok(geometry.index.count/3<80000);
-  const {position,color,uv}=geometry.attributes;
-  for(const attribute of [position,color,uv]){
+  assert.ok(geometry.index.count/3<52000);
+  const {position,color,uv,lane}=geometry.attributes;
+  for(const attribute of [position,color,uv,lane]){
     assert.equal(attribute.count,position.count);
     assert.ok(attribute.array.every(Number.isFinite));
   }
   let asphalt=0,stone=0;
   for(let i=0;i<position.count;i++){
     const rise=position.getY(i)-grade(position.getX(i),position.getZ(i));
-    if(rise>.07&&rise<.08)asphalt++;
+    // Markings share asphalt vertices, including over steep grades.
+    if(lane.getW(i)!==0){
+      const endDistance=Math.min(lane.getY(i),Math.abs(lane.getW(i))-lane.getY(i));
+      if(endDistance>=6)assert.ok(Math.abs(rise-.077)<.0001);
+      else assert.ok(rise>.037&&rise<.078);
+      assert.ok(Math.abs(lane.getX(i))<=Math.abs(lane.getZ(i)));
+      assert.ok(lane.getY(i)<=Math.abs(lane.getW(i)));
+      asphalt++;
+    }
     if(Math.abs(rise-.19)<.0001)stone++;
     assert.ok(rise>-.021&&rise<.251);
   }

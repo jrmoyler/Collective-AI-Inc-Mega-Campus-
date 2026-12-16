@@ -100,8 +100,12 @@ for(const name of ['steel','copper','dark','solar','gold','leaf','trunk'])setDep
 for(const name of ['warm','warmWin','cyan','violet','magenta','kinetic'])setDepthRank(materials[name],DEPTH_RANK.emissive);
 // three negates polygonOffsetFactor for a reversed depth buffer but not the
 // units term, so flip units for every tagged material once the renderer is known.
-export function applyDepthConvention(root,reversed){
- const seen=new Set(),ratio=REVERSED_DEPTH_OFFSET_UNITS/DEPTH_OFFSET_UNITS;
+// Reversing a fixed-point depth buffer changes the sign, not the size, of
+// each unit. Reserve the larger bias for a floating-point attachment. Applying
+// it to a 24-bit mobile framebuffer pulls road markings through vehicles.
+export function applyDepthConvention(root,reversed,floatDepth=false){
+ const units=reversed&&floatDepth?REVERSED_DEPTH_OFFSET_UNITS:DEPTH_OFFSET_UNITS;
+ const seen=new Set(),ratio=units/DEPTH_OFFSET_UNITS;
  root?.traverse?.(object=>{
   for(const material of Array.isArray(object.material)?object.material:[object.material]){
    if(!material||seen.has(material))continue;
@@ -109,7 +113,7 @@ export function applyDepthConvention(root,reversed){
    if(rank){
     seen.add(material);
     material.polygonOffset=true;material.polygonOffsetFactor=rank>0?rank:0;
-    material.polygonOffsetUnits=reversed?-rank*REVERSED_DEPTH_OFFSET_UNITS:rank*DEPTH_OFFSET_UNITS;
+    material.polygonOffsetUnits=(reversed?-rank:rank)*units;
     continue;
    }
    const surf=material.userData?.surfaceOffset;

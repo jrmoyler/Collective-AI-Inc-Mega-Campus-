@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {createFleets} from '../viewer/campus/fleets.js';
 import {roadDefs} from '../viewer/campus/road-layout.js';
+import {trackingShot} from '../viewer/campus/campus-operations.js';
 
 function campusRoads(){
  return roadDefs.map(([points,width,closed=false])=>({
@@ -10,6 +11,40 @@ function campusRoads(){
   width,walkY:.28,
  }));
 }
+
+test('ring tracking keeps every camera angle inside the roadside lamp and tree line',()=>{
+ const roads=campusRoads(),ring=roads[0],fleet=createFleets(roads);
+ const length=ring.curve.getLength(),centres=ring.curve.getSpacedPoints(Math.ceil(length/2));
+ // Sample a complete loop at ~7 m intervals, including the tightest bends.
+ for(let second=0;second<=length/7;second++){
+  for(const kind of ['shuttle','freight']){
+   const target=fleet.follow(kind,second);
+   for(const portrait of [true,false])for(let angle=0;angle<3;angle++){
+    const {position:[x,,z]}=trackingShot(kind,target,portrait,angle);
+    const inside=centres.some(p=>(p.x-x)**2+(p.z-z)**2<(ring.width/2)**2);
+    assert.ok(inside,`${kind} at ${second}s, angle ${angle}, portrait ${portrait}`);
+   }
+  }
+ }
+});
+
+test('a city visit keeps campus telemetry current without uploading hidden fleet poses',()=>{
+ const fleet=createFleets(campusRoads());
+ const eye=new T.Vector3(...fleet.follow('android',0).position);
+ fleet.update(0,eye);
+ const version=mesh=>mesh.instanceMatrix.version;
+ const before=fleet.instanced.map(version);
+ fleet.update(5,eye,true);fleet.update(31,eye,true);
+ const away=fleet.telemetry();
+ assert.ok(away.steps>0&&away.deliveries>0);
+ assert.deepEqual(fleet.instanced.map(version),before);
+ // Even if time is paused and the eye has not changed, returning to
+ // campus must draw the new rig positions on the very first frame.
+ fleet.update(31,eye);
+ assert.deepEqual(fleet.telemetry(),away);
+ assert.notDeepEqual(fleet.instanced.map(version),before);
+ assert.deepEqual(fleet.root.getObjectByName('android').position.toArray(),fleet.follow('android',31).position);
+});
 
 test('follow target and tile energy are independent of culling and camera sampling',()=>{
  const fleet=createFleets(campusRoads());

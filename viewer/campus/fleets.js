@@ -929,22 +929,26 @@ export function createFleets(roads,models={}){
   M.contact.opacity=.78-.26*k;
   M.blob.opacity=.55-.18*k;
  }
- return {root,counts,instanced:instancer.meshes,setDusk,follow,telemetry,update(t,cameraPosition){
+ let wasOffsite=false;
+ return {root,counts,instanced:instancer.meshes,setDusk,follow,telemetry,update(t,cameraPosition,offsite=false){
   if(!Number.isFinite(t))return;
   if(cameraPosition){eye.copy(cameraPosition);eyeKnown=true;}
   // Reduced motion freezes the clock: re-pose only when the view moves enough to change LOD.
-  if(t===lastT&&eyeKnown===lastKnown&&eye.distanceToSquared(lastEye)<16)return;
-  lastT=t;lastKnown=eyeKnown;lastEye.copy(eye);
+  if(t===lastT&&offsite===wasOffsite&&(offsite||(eyeKnown===lastKnown&&eye.distanceToSquared(lastEye)<16)))return;
+  lastT=t;lastKnown=eyeKnown;lastEye.copy(eye);wasOffsite=offsite;
   root.userData.posed=true;
-  pads.update(t);
-  walk.update(t,androids,eyeKnown?eye:null);
-  for(const a of agents){
+  // New Albany hides the entire campus. Continue counting contacts and
+  // deliveries without sampling road traffic or uploading hidden instances.
+  if(!offsite)pads.update(t);
+  walk.update(t,androids,eyeKnown?eye:null,offsite);
+  for(const a of offsite?flights:agents){
    const o=a.object;
    const s=a.kind==='drone'?t:a.s0+a.speed*t;
    if(a.kind==='drone'){
     // The flight sampler reuses its result. Keep the rendered frame intact
     // if the camera samples a different time via follow().
     o.userData.telemetry=Object.assign(o.userData.telemetry??{},a.route.sample(t,pos,dir));
+    if(offsite)continue;
    }else if(!a.standing)a.route.sample(s,pos,dir);
    const q=a.standing||pos;
    const distance2=eyeKnown?eye.distanceToSquared(q):0;
@@ -955,6 +959,6 @@ export function createFleets(roads,models={}){
    o.updateMatrix();o.matrixWorld.copy(o.matrix);
    if(!a.distant)for(const c of o.children)c.updateMatrixWorld(true);
   }
-  instancer.sync();
+  if(!offsite)instancer.sync();
  }};
 }

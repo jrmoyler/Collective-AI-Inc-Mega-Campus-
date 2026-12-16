@@ -1,0 +1,60 @@
+/* Retain the field panel's layout for its ResizeObserver during the walk. */
+body.home-walking > :not(#app,#home-walk) {visibility:hidden!important}
+#home-walk, #home-walk::backdrop {background:transparent}
+#home-walk {
+ position:fixed; inset:0; margin:0; border:0; padding:0; overflow:hidden;
+ width:100%; height:100%; max-width:none; max-height:none; color:inherit;
+ user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+#home-look {position:absolute;inset:0;outline:none;cursor:grab;touch-action:none}
+#home-look:active {cursor:grabbing}
+#home-walk .home-bar, #home-guide {
+ position:absolute; left:50%; transform:translateX(-50%); background:var(--panel);
+ border:1px solid var(--line); border-radius:8px; box-shadow:0 3px 15px #050a1838;
+}
+#home-walk .home-bar {
+ top:calc(env(safe-area-inset-top) + 12px); display:flex; align-items:center; gap:10px;
+ width:max-content; max-width:calc(100% - 20px); padding:6px 6px 6px 16px;
+}
+#home-title {display:grid;gap:1px;white-space:nowrap;padding-right:6px}
+#home-title small {
+ color:var(--teal); font:10px var(--mono); text-transform:uppercase; letter-spacing:1.2px;
+}
+#home-title strong {font-size:17px}
+#home-room, #home-exit {min-height:44px;margin:0;font-size:14px;border-radius:5px}
+#home-room {min-width:0;width:150px;padding-left:10px}
+#home-exit {flex-shrink:0;background:var(--gold);color:#050a18;font-weight:650}
+#home-exit:hover {background:#f0c76a}
+#home-guide {
+ bottom:calc(env(safe-area-inset-bottom) + 14px); padding:9px 14px; pointer-events:none;
+ color:#e4edf6; font-size:13px; line-height:1.45; text-align:center; white-space:nowrap;
+}
+#home-guide span+span, #home-stick {display:none}
+@media (any-pointer:coarse), (max-width:760px) {
+ #home-guide span:first-child {display:none}
+ #home-guide span+span {display:block}
+ #home-guide {
+  left:auto;transform:none;right:calc(env(safe-area-inset-right) + 14px);
+  bottom:calc(env(safe-area-inset-bottom) + 22px);padding:6px 10px;font-size:12px;
+ }
+ #home-stick {
+  display:grid;place-items:center;position:absolute;left:calc(env(safe-area-inset-left) + 20px);
+  bottom:calc(env(safe-area-inset-bottom) + 22px);width:118px;height:118px;
+  border:2px solid #f5f5f5ba;background:#050a18a8;border-radius:50%;touch-action:none;
+  box-shadow:inset 0 0 0 8px #050a18ba,0 3px 15px #050a1850;
+ }
+ #home-stick i {width:44px;height:44px;border:2px solid #6be4d2;background:#153d43;border-radius:50%}
+ #home-stick:active i {background:var(--teal)}
+}
+@media (max-width:460px) {
+ #home-walk .home-bar {gap:6px;padding-left:10px}
+ #home-room {font-size:16px;width:133px}
+ #home-exit {padding:8px}
+ #home-title small {font-size:9px;letter-spacing:.6px}
+ #home-title strong {font-size:15px}
+}
+#home-meter {
+ position:absolute; top:calc(env(safe-area-inset-top) + 69px); left:50%;
+ transform:translateX(-50%); font-size:12px; white-space:nowrap; pointer-events:none;
+ color:#b0f4e6; padding:4px 10px 6px; background:var(--panel); border-radius:0 0 6px 6px;
+}

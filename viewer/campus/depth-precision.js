@@ -39,7 +39,9 @@ export function createDepthRange(){
  let current=null;
  return (camera,orbitDistance)=>{
   const next=nearPlaneFor(orbitDistance,camera.position.y);
-  if(current!==null&&Math.abs(next-current)/current<.03)return false;
+  // A walkthrough can temporarily borrow this camera with a much closer
+  // near plane. On return the cached orbit alone cannot validate the matrix.
+  if(current!==null&&current===camera.near&&Math.abs(next-current)/current<.03)return false;
   current=next;camera.near=next;camera.updateProjectionMatrix();return true;
  };
 }
