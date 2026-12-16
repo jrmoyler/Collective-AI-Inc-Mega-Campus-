@@ -8,8 +8,16 @@ import {FINISHES} from './interior-kit.js';
 
 // Primary architectural surfaces get denser texels at high quality; small parts stay light.
 const HERO=new Set(['plank','floorStone','terrazzo','oak','walnut','plaster','stone','slate','fabric','linen','leather']);
-function surface(scene,name,base,quality='balanced',scale=1){
- const size=Math.round((name==='display'?1024:quality==='high'&&HERO.has(name)?1024:512)*scale);
+// Keep typography and polished floors legible. Smaller fixtures and finish
+// grain use fewer texels on touch devices in Balanced mode only.
+export function finishSize(name,quality,coarse){
+ if(name==='display')return 1024;
+ if(quality==='high')return HERO.has(name)?1024:512;
+ if(!coarse||name==='instrumentDisplay'||name==='stageScreen')return 512;
+ return HERO.has(name)?384:256;
+}
+function surface(scene,name,base,quality='balanced',scale=1,coarse=false){
+ const size=Math.round(finishSize(name,quality,coarse)*scale);
  const tex=new DynamicTexture(name+'-surface',{width:size,height:size},scene,true);
  paintFinish(tex.getContext(),name,base,size);
  tex.update();tex.wrapU=tex.wrapV=Texture.WRAP_ADDRESSMODE;tex.anisotropicFilteringLevel=quality==='high'?16:8;return tex;
@@ -18,10 +26,19 @@ function surface(scene,name,base,quality='balanced',scale=1){
 // The shared UV scale prevents pores and timber grain changing size between objects.
 const RELIEF={fabric:2.6,linen:2.2,leather:1.6,oak:1.2,plank:1.5,walnut:1.2,slate:1.4,plaster:.55,stone:.45,floorStone:.5,terrazzo:.35,sage:.8,clay:.8,rubber:.8,graphite:.25,steel:.18,brass:.18};
 const derived=new Map();
+const sourcePixels=new WeakMap();
 // Derived maps are pure functions of the painted albedo: compute once per finish/size.
 function derive(kind,name,albedo,compute){
  const size=albedo.getSize().width,key=kind+':'+name+':'+size;
- if(!derived.has(key))derived.set(key,compute(albedo.getContext().getImageData(0,0,size,size).data,size));
+ if(!derived.has(key)){
+  // One canvas readback shared by the normal and roughness generators.
+  let source=sourcePixels.get(albedo);
+  if(!source){
+   source=albedo.getContext().getImageData(0,0,size,size).data;
+   sourcePixels.set(albedo,source);
+  }
+  derived.set(key,compute(source,size));
+ }
  return derived.get(key);
 }
 function mapTexture(scene,label,albedo,expand){
@@ -78,17 +95,21 @@ function contactTexture(scene){
 }
 export function finishTexture(scene,name){const p=FINISHES[name]||FINISHES.stone;return surface(scene,name,p.color||0xffffff);}
 // textureScale < 1 is for headless construction tests, where texel density is irrelevant.
-export function createInteriorMaterials(scene,usedMaterials=null,{quality='balanced',textureScale=1}={}){const result={};for(const [name,p] of Object.entries(FINISHES)){
+export function createInteriorMaterials(scene,usedMaterials=null,{quality='balanced',textureScale=1,coarse=false}={}){const result={};for(const [name,p] of Object.entries(FINISHES)){
  if(usedMaterials&&!usedMaterials.has(name))continue;
  const m=new PBRMaterial(name,scene);m.albedoColor=Color3.White();
  // Surface pixels already contain the finish color.
  m.metallic=p.metalness||0;m.roughness=Math.max(.06,p.roughness??.5);m.environmentIntensity=1;m.specularIntensity=1;
- const tex=name==='contact'?contactTexture(scene):surface(scene,name,p.color||0xffffff,quality,textureScale);m.albedoTexture=tex;const tile=name==='fabric'||name==='leather'?3:name==='plank'||name==='floorStone'||name==='terrazzo'?.5:1;m.albedoTexture.uScale=m.albedoTexture.vScale=tile;
+ const tex=name==='contact'?contactTexture(scene):name==='glass'?null:surface(scene,name,p.color||0xffffff,quality,textureScale,coarse);
+ m.albedoTexture=tex;
+ const tile=name==='fabric'||name==='leather'?3:name==='plank'||name==='floorStone'||name==='terrazzo'?.5:1;
+ if(tex)tex.uScale=tex.vScale=tile;
  if(RELIEF[name])m.bumpTexture=finishNormal(scene,name,tex);
  if(BREAKUP[name]){
   // The texture green channel multiplies roughness, averaging 0.8 around the authored value.
   m.metallicTexture=finishRoughness(scene,name,tex,BREAKUP[name]);m.useRoughnessFromMetallicTextureGreen=true;m.useMetallnessFromMetallicTextureBlue=true;m.useRoughnessFromMetallicTextureAlpha=false;m.roughness=Math.min(1,m.roughness/.8);
  }
+ if(tex)sourcePixels.delete(tex);
  // Cloth and felt scatter light at grazing angles instead of mirroring it.
  if(['fabric','linen'].includes(name)){m.sheen.isEnabled=true;m.sheen.intensity=.55;m.sheen.color=Color3.FromInts((p.color>>16)&255,(p.color>>8)&255,p.color&255).scale(1.4);m.sheen.roughness=.6;m.environmentIntensity=.7;}
  if(['plank','floorStone','terrazzo','porcelain','walnut'].includes(name)){m.clearCoat.isEnabled=name!=='floorStone';m.clearCoat.intensity=name==='plank'?.55:.4;m.clearCoat.roughness=name==='plank'?.2:.12;}

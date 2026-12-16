@@ -14,7 +14,7 @@ async function exercise(webgl) {
   try {
     const page=await browser.newPage({
       viewport:webgl?{width:412,height:860}:{width:1280,height:800},
-      hasTouch:webgl,reducedMotion:'reduce'
+      hasTouch:webgl,isMobile:webgl,deviceScaleFactor:webgl?3:1,reducedMotion:'reduce'
     });
     page.setDefaultTimeout(120000);
     page.on('pageerror',error=>failures.push(String(error)));
@@ -24,7 +24,12 @@ async function exercise(webgl) {
     await page.goto(url+'/?welcome=1');
     await el('#loading').waitFor({state:'hidden'});
     if(webgl) {
-      await el('#welcome-dismiss').click();
+      await el('#welcome-dismiss').tap();
+      assert.equal(await el('[data-quick-travel]').count(),2);
+      for (const toggle of await el('[data-quick-travel]').all()) {
+        assert.ok(await toggle.isChecked());
+        assert.ok(await toggle.isDisabled());
+      }
       assert.equal(await el('#markers button').count(),35);
       assert.ok(await el('#app canvas').isVisible());
       await el('#tour').click();
@@ -63,7 +68,13 @@ async function exercise(webgl) {
     assert.ok(await el('#interior-plan').isVisible());
     await el('#floor-select').selectOption('0');
     await el('#rooms-toggle').click();
-    await el('#room-list button').first().click();
+    const buttons=el('#room-list button');
+    assert.equal(await buttons.count(),6);
+    for (const button of await buttons.all()) {
+      const rect=await button.boundingBox();
+      assert.ok(rect && rect.x>=0 && rect.x+rect.width<=412 && rect.height>=44);
+    }
+    await buttons.first().tap();
     await el('#room-status').filter({hasText:'Arrival / client reception'}).waitFor();
     await el('#exit-interior').click();
     assert.ok(await el('#interior').isHidden());

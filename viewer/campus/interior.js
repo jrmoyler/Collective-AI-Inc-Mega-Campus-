@@ -15,7 +15,7 @@ import {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial.js';
 import {DynamicTexture} from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
 import '@babylonjs/core/Collisions/collisionCoordinator.js';
 import '@babylonjs/core/Culling/ray.js';
-import {planFlight,roomFocus,approach} from './interior-camera.js';
+import {planFlight,roomFocus,approach,manualDistance,touchSensibility,guidedPace} from './interior-camera.js';
 import {levelCode} from './wayfinding.js';
 import {arrivalBoards,signMount} from './interior-gallery.js';
 import {routeToRoom} from './floor-topology.js';
@@ -28,9 +28,18 @@ import {interiorPixelRatio} from './quality.js';
 // opposite winding. Without reversal every box renders its far (inside) faces, so floors
 // shade with downward normals and lights/IBL appear to come from below.
 export function frontFacing(indices){const out=new indices.constructor(indices.length);for(let i=0;i<indices.length;i+=3){out[i]=indices[i];out[i+1]=indices[i+2];out[i+2]=indices[i+1];}return out;}
-export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=()=>{},reduced=false,engineOverride=null,initialFloor=0,quality='balanced',solarMode='day',onFrame=()=>{},onLifecycle=()=>{},onError=error=>console.error(error)}){
+export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=()=>{},reduced=false,quickTravel,engineOverride=null,initialFloor=0,quality='balanced',solarMode='day',onFrame=()=>{},onLifecycle=()=>{},onError=error=>console.error(error)}){
+ const coarse=globalThis.matchMedia?.('(pointer: coarse)').matches??false;
+ quickTravel??=coarse;
  const engine=engineOverride||new Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true});
- const scale=()=>engine.setHardwareScalingLevel(1/interiorPixelRatio(globalThis.devicePixelRatio||1,quality));
+ const scale=()=>{
+  const density=interiorPixelRatio(globalThis.devicePixelRatio||1,quality);
+  engine.setHardwareScalingLevel(1/(coarse&&quality==='balanced'?Math.min(1.25,density):density));
+ };
+ function updateLook(){
+  camera.angularSensibility=coarse?touchSensibility(canvas.clientWidth,canvas.clientHeight):1100;
+  camera.movement.rotationInertia=coarse?0:.5;
+ }
  let scene,camera,layout,level=0,flight=null,currentRoom=null,disposed=false,shadow=null,shadowLight=null,lights=[],post=null;const held=new Set();let contextLost=false,awaitingFrame='floor-first-frame',roomKinds=[],lightRoom;
  function roomSign(room,index,floor){
   const mount=signMount(room);
@@ -90,17 +99,18 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
   scene.skipPointerMovePicking=scene.skipPointerDownPicking=scene.skipPointerUpPicking=true;
   scene.imageProcessingConfiguration.toneMappingEnabled=true;scene.imageProcessingConfiguration.toneMappingType=1;scene.imageProcessingConfiguration.exposure=1.1;scene.imageProcessingConfiguration.contrast=1.1;
   if(!engineOverride)createInteriorEnvironment(scene,engine,{quality});
-  const finishes=createInteriorMaterials(scene,new Set(assembly.root.children.flatMap(g=>g.children.map(m=>m.material.name))),{quality,textureScale:engineOverride?.25:1});for(const m of Object.values(finishes))m.maxSimultaneousLights=8;
+  const finishes=createInteriorMaterials(scene,new Set(assembly.root.children.flatMap(g=>g.children.map(m=>m.material.name))),{quality,coarse,textureScale:engineOverride?.25:1});for(const m of Object.values(finishes))m.maxSimultaneousLights=8;
   for(const source of assembly.root.children.flatMap(g=>g.children)){
    const mesh=new Mesh(source.name,scene),data=new VertexData(),g=source.geometry;
    data.positions=g.attributes.position.array;data.normals=g.attributes.normal.array;data.uvs=g.attributes.uv.array;if(g.attributes.color)data.colors=g.attributes.color.array;data.indices=frontFacing(g.index?.array||Uint32Array.from({length:g.attributes.position.count},(_,i)=>i));data.applyToMesh(mesh);
+   mesh.freezeWorldMatrix();
    mesh.material=finishes[source.material.name];if(g.attributes.color){mesh.hasVertexAlpha=true;mesh.isPickable=false;}mesh.checkCollisions=!!source.userData.collision;mesh.receiveShadows=true;mesh.metadata={components:source.userData.components,faceEnds:source.userData.faceEnds};
   }
-  camera=new FreeCamera('visitor',new Vector3(layout.entry[0],1.67,layout.entry[1]),scene);camera.minZ=.06;camera.maxZ=160;camera.fov=.9;camera.speed=.26;camera.angularSensibility=3200;camera.inertia=.5;camera.checkCollisions=true;camera.applyGravity=false;camera.ellipsoid=new Vector3(.26,.76,.26);
+  camera=new FreeCamera('visitor',new Vector3(layout.entry[0],1.67,layout.entry[1]),scene);camera.minZ=.06;camera.maxZ=160;camera.fov=.9;camera.speed=.26;camera.inertia=.5;camera.checkCollisions=true;camera.applyGravity=false;camera.ellipsoid=new Vector3(.26,.76,.26);
   // Share a horizontal, collision-checked walk vector across keyboard and pad.
   // Babylon's default keyboard input runs only while the canvas has focus.
   camera.inputs.removeByType('FreeCameraKeyboardMoveInput');
-  camera.movement.panInertia=0;
+  camera.movement.panInertia=0;updateLook();
   camera.setTarget(new Vector3(layout.circulation[0].x,1.67,layout.circulation[0].z));camera.attachControl(canvas,true);
   // Image-based light carries the ambient; the hemisphere is only a faint bounce floor.
   const hemi=new HemisphericLight('daylight fill',new Vector3(0,1,0),scene);hemi.intensity=engineOverride?.38:solarMode==='dusk'?.36:.42;hemi.diffuse=solarMode==='dusk'?new Color3(.46,.50,.58):new Color3(.55,.52,.48);hemi.groundColor=new Color3(.62,.52,.4);hemi.specular=Color3.Black();scene.environmentIntensity=solarMode==='dusk'?.72:.8;
@@ -184,7 +194,10 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
     else{shadow.usePercentageCloserFiltering=true;shadow.filteringQuality=ShadowGenerator.QUALITY_MEDIUM;}
     shadow.darkness=0;shadow.transparencyShadow=false;
    }
+   // All casts in this room are static. Babylon retries until their shaders
+   // are ready; normal walking and looking need no new depth pass.
    const map=shadow.getShadowMap();map.renderList.length=0;
+   map.refreshRate=0;map.resetRefreshCounter();
    for(const mesh of meshes)if(mesh.material&&mesh.material.alpha===1&&!['warm','blue','display','stageScreen','instrumentDisplay','contact'].includes(mesh.material.name))map.renderList.push(mesh);
   }
   lightRoom=assignShadow;
@@ -200,15 +213,27 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
   }finally{assembly.root.traverse(object=>object.geometry?.dispose());}
  }
  function stop(){flight=null;}
+ function finishTrip(){
+  if(!flight)return;
+  const {plan,arrive}=flight;
+  pose(plan.final.x,plan.final.z,plan.final.yaw,plan.final.pitch);
+  arrive();
+ }
+ function setQuickTravel(enabled){
+  quickTravel=!!enabled;
+  if(quickTravel&&!disposed)finishTrip();
+ }
  // Current gaze as plan yaw/pitch (yaw = atan2(dx,dz)); the right-handed camera looks down local -Z.
  function gaze(){const d=camera.getDirection(new Vector3(0,0,-1));return {yaw:Math.atan2(d.x,d.z),pitch:Math.atan2(d.y,Math.hypot(d.x,d.z)||1e-6)};}
  function pose(x,z,yaw,pitch){
   camera.position.set(x,1.67,z);const c=Math.cos(pitch);camera.setTarget(new Vector3(x+Math.sin(yaw)*c,1.67+Math.sin(pitch),z+Math.cos(yaw)*c));
  }
  // Room stops walk a filleted route at a steady pace, then settle the gaze on the room.
- function visit(index){if(disposed||!Number.isInteger(index))return;const r=layout.rooms[index];if(!r)return;stop();resetMovement();
+ function visit(index){if(disposed||!Number.isInteger(index))return;const r=layout.rooms[index];if(!r)return;
+  if(flight?.index===index){finishTrip();return;}
+  stop();resetMovement();
   const route=routeToRoom(layout,[camera.position.x,camera.position.z],index);const {yaw,pitch}=gaze();
-  const plan=planFlight({from:[camera.position.x,camera.position.z],yaw,pitch,route,focus:roomFocus(r,route.at(-1),index),focusHeight:1.32});
+  const plan=planFlight({from:[camera.position.x,camera.position.z],yaw,pitch,route,focus:roomFocus(r,route.at(-1),index),focusHeight:1.32,...guidedPace});
   camera.detachControl();
   const arrive=()=>{if(disposed)return;flight=null;camera.attachControl(canvas,true);
    // A direct jump never crosses a doorway in onBeforeRender.
@@ -216,15 +241,15 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
     currentRoom=index;lightRoom(index);onRoom(r.name,index,{...r,kind:roomKinds[index]});
    }
    if(!engineOverride)onPose({x:camera.position.x,z:camera.position.z,yaw:gaze().yaw,roomIndex:index,roomKind:roomKinds[index],moving:false});};
-  if(reduced||plan.duration<=0){pose(plan.final.x,plan.final.z,plan.final.yaw,plan.final.pitch);arrive();return;}
   flight={plan,t:0,index,arrive};
+  if(reduced||quickTravel||plan.duration<=0)finishTrip();
  }
  function fly(dt){if(!flight)return;flight.t+=dt;const p=flight.plan.sample(flight.t);flight.nextPoint=p.nextPoint;pose(p.x,p.z,p.yaw,p.pitch);if(p.done)flight.arrive();}
  // Keyboard look (Q/E, or held 'turn-left'/'turn-right') with an eased turn rate.
- let turnRate=0;
- function turn(dt){const target=(held.has('turn-left')?1:0)-(held.has('turn-right')?1:0);turnRate=approach(turnRate,target*1.5,9,dt);if(Math.abs(turnRate)<1e-3){turnRate=0;return;}const {yaw,pitch}=gaze();pose(camera.position.x,camera.position.z,yaw+turnRate*dt,pitch);}
+ let turnRate=0,walkingTime=0;
+ function turn(dt){const target=(held.has('turn-left')?1:0)-(held.has('turn-right')?1:0);turnRate=approach(turnRate,target*2.1,14,dt);if(Math.abs(turnRate)<1e-3){turnRate=0;return;}const {yaw,pitch}=gaze();pose(camera.position.x,camera.position.z,yaw+turnRate*dt,pitch);}
  function resetMovement(){
-  held.clear();turnRate=0;tapStart=null;
+  held.clear();turnRate=0;walkingTime=0;tapStart=null;
   if(!camera)return;
   camera.cameraDirection.setAll(0);camera.cameraRotation.setAll(0);
   camera.movement.resetPanVelocity();camera.movement.resetRotationVelocity();
@@ -255,9 +280,10 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
  function walk(dt){
   const forward=Number(held.has('forward'))-Number(held.has('back'));
   const right=Number(held.has('right'))-Number(held.has('left'));
-  if(!forward&&!right)return;
+  if(!forward&&!right){walkingTime=0;return;}
   const {yaw}=gaze(),sin=Math.sin(yaw),cos=Math.cos(yaw);
-  const step=dt*1.8/Math.hypot(forward,right);
+  const step=(manualDistance(walkingTime+dt)-manualDistance(walkingTime))/Math.hypot(forward,right);
+  walkingTime+=dt;
   camera.cameraDirection.set((sin*forward-cos*right)*step,0,(cos*forward+sin*right)*step);
  }
  let tapStart=null;
@@ -281,10 +307,10 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
   const roomIndex=match?Number(match[1])-1:-1;
   onInspect({fixture,roomIndex,roomName:layout.rooms[roomIndex]?.name??null});
  };
- const resize=()=>{scale();engine.resize();};
+ const resize=()=>{scale();engine.resize();updateLook();};
  const blur=()=>{stop();resetMovement();camera?.detachControl();camera?.attachControl(canvas,true);};
  const lostObserver=engine.onContextLostObservable.add(()=>{contextLost=true;blur();onLifecycle('interior-context-lost',{facility:f.key,floor:level+1});});
- const restoredObserver=engine.onContextRestoredObservable.add(()=>{if(disposed)return;contextLost=false;awaitingFrame='interior-context-restored';});
+ const restoredObserver=engine.onContextRestoredObservable.add(()=>{if(disposed)return;contextLost=false;shadow?.getShadowMap()?.resetRefreshCounter();awaitingFrame='interior-context-restored';});
  function dispose(){if(disposed)return;disposed=true;stop();held.clear();engine.stopRenderLoop();engine.onContextLostObservable.remove(lostObserver);engine.onContextRestoredObservable.remove(restoredObserver);canvas.removeEventListener('pointerdown',onPointerDown);canvas.removeEventListener?.('pointerup',onPointerUp);window.removeEventListener('keydown',onKey);window.removeEventListener('keyup',onKeyUp);window.removeEventListener('resize',resize);window.removeEventListener('blur',blur);post?.dispose();shadow?.dispose();scene?.dispose();engine.dispose();}
  let prevX=NaN,prevZ=NaN;
  try{
@@ -293,11 +319,13 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
   engine.runRenderLoop(()=>{
    if(!scene||disposed||contextLost||document.hidden)return;
    try{
-    const dt=Math.min(engine.getDeltaTime()/1000,.05);
-    fly(dt);turn(dt);if(held.size)walk(dt);
+    // A dropped frame should not slow the entire walk. Keep each manual
+    // step below the visitor diameter, even after an interrupted frame.
+    const dt=Math.min(engine.getDeltaTime()/1000,.10);
+    fly(dt);turn(dt);walk(dt);
     camera.position.y=1.67;
     scene.render();
-    if(!engineOverride&&!scene.isReady())return;
+    if(awaitingFrame&&!engineOverride&&!scene.isReady())return;
     const {x,z}=camera.position;
     const moving=Number.isFinite(prevX)&&Math.hypot(x-prevX,z-prevZ)>.008;
     prevX=x;prevZ=z;
@@ -310,5 +338,5 @@ export function createInterior(canvas,f,{onRoom,onFloor,onPose=()=>{},onInspect=
    }catch(error){dispose();onError(error);}
   });
  }catch(error){dispose();throw error;}
- return {getCanvas:()=>canvas,getScene:()=>scene,getCamera:()=>camera,getFloor:()=>level,getLayout:()=>layout,setFloor(l){if(disposed)return;const previous=scene;try{build(l);}catch(error){if(scene===previous&&!previous.isDisposed)throw error;dispose();onError(error);}},visit,setQuality(value){if(disposed)return;quality=value;scale();if(scene&&camera&&!engineOverride){post?.dispose();post=createInteriorPipeline(scene,camera,quality);}engine.resize();},setSolarMode(mode){if(disposed||solarMode===mode)return;solarMode=mode;if(scene&&!engineOverride)build(level);},hold(key,value){if(disposed)return;if(value){interrupt();held.add(key);}else held.delete(key);},dispose};
+ return {getCanvas:()=>canvas,getScene:()=>scene,getCamera:()=>camera,getFloor:()=>level,getLayout:()=>layout,setFloor(l){if(disposed)return;const previous=scene;try{build(l);}catch(error){if(scene===previous&&!previous.isDisposed)throw error;dispose();onError(error);}},visit,setQuickTravel,setQuality(value){if(disposed)return;quality=value;scale();if(scene&&camera&&!engineOverride){post?.dispose();post=createInteriorPipeline(scene,camera,quality);}engine.resize();},setSolarMode(mode){if(disposed||solarMode===mode)return;solarMode=mode;if(scene&&!engineOverride)build(level);},hold(key,value){if(disposed)return;if(value){interrupt();held.add(key);}else held.delete(key);},dispose};
 }

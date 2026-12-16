@@ -1,3 +1,4 @@
+import {navigationProfile,shadowRefresh} from './campus/navigation-profile.js';
 import {loadInterior} from './campus/load-interior.js';
 import {bindVisitorAtlas} from './campus/visitor-atlas.js';
 import {xp,bindExperience,shotFor,pickFacility,showSelection,syncUrl,GROUND_SHOT} from './campus/experience-controller.js';
@@ -38,7 +39,12 @@ const $=s=>document.querySelector(s);const reduced=matchMedia('(prefers-reduced-
 let exteriorDirty=true;
 function invalidateExterior(){exteriorDirty=true;}
 let quality='balanced',solarMode='day';const performanceReport=createPerformanceReport({metadata:()=>({build:__CAMPUS_BUILD__,userAgent:navigator.userAgent,viewport:[innerWidth,innerHeight],devicePixelRatio})});let acceptancePanel=null,pendingReadyEvent=null;
-const buildings=[],markers=[];const mobile=matchMedia('(max-width:760px)').matches;let sun,hemi,rim,sky,bloom,ambient,prismFill=null,aetherFill=null;let graphicsReady=false;
+const buildings=[],markers=[];const coarse=matchMedia('(pointer: coarse)').matches;
+const travelKey='campus.quick-travel';
+let override;
+try{override=localStorage.getItem(travelKey);}catch{/* blocked storage */}
+let {mobile,quickTravel}=navigationProfile({coarse,width:innerWidth,height:innerHeight,override,reduced});
+let sun,hemi,rim,sky,bloom,ambient,prismFill=null,aetherFill=null;let graphicsReady=false;
 let minimap={setFloor(){},setPose(){},setActiveRoom(){}};
 const planViewer=createPlanViewer({
  onEnterRoom:async(f,level,roomIndex)=>{
@@ -99,12 +105,12 @@ function select(id,level=0,{fromTour=false,sheet:openSheet=true,room=null}={}){
  if(!f)return;
  if(!fromTour)xp.tour?.stop();
  xp.dismissWelcome?.();
- selected=f;
+ selected=f;invalidateExterior();
  updateTrip(id);
  setLayers(false);
  document.body.classList.add('exploring');
  if($('#detail')&&(openSheet||innerWidth>760))$('#detail').hidden=false;
- if(innerWidth<761)closeDirectory();
+ if(mobile)closeDirectory();
  sheet();
  if($('#facility-key'))$('#facility-key').textContent=f.key;
  if($('#facility-name'))$('#facility-name').textContent=f.name;
@@ -121,7 +127,11 @@ function select(id,level=0,{fromTour=false,sheet:openSheet=true,room=null}={}){
  chooseFloor(level,room);
  if($('#area-note'))$('#area-note').textContent=f.assumedArea?'Area is a design-package assumption; original allowance remains unresolved.':'Program and floor count from the supplied schematic design package.';
  markers.forEach(({el,f})=>el.classList.toggle('selected',f.id===id));
- if(!fromTour)$('#facility-name')?.focus({preventScroll:true});
+ if(!fromTour){
+  $('#facility-name')?.focus({preventScroll:true});
+  // Reuse the same module and request cache on entry. Respect data saver.
+  if(graphicsReady&&!interior&&!navigator.connection?.saveData)loadInterior().catch(()=>{});
+ }
  showSelection(xp.api,f);xp.sound?.cue();syncUrl();
  message(graphicsReady?`${f.key} ${f.name} selected · exterior or interior tour available`:`${f.key} ${f.name} selected · schematic floor plans available`);
  statusTimer=setTimeout(()=>message(''),3500);
@@ -136,10 +146,16 @@ function moveCamera(position,target,view=null,{onComplete=null}={}){
  document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(view);
  // Arc over intervening roofs; the look-at point leads so the destination resolves early.
  const from=camera.position.toArray(),fromTarget=controls.target.toArray();
+ const duration=flightDuration(from,position,fromTarget,target,{reduced,quickTravel});
+ if(!duration){
+  // Flush residual orbit damping before an instant reposition.
+  const damping=controls.enableDamping;
+  controls.enableDamping=false;controls.update();controls.enableDamping=damping;
+  camera.position.fromArray(position);controls.target.fromArray(target);
+  controls.update();invalidateExterior();onComplete?.();return;
+ }
  const path=planFlight({from,to:position,fromTarget,toTarget:target,obstacles:obstaclesFrom(FACILITIES,facilityHeight)});
  const apply=t=>{const p=path.sample(t);camera.position.fromArray(p.position);controls.target.fromArray(p.target);controls.update();invalidateExterior();};
- const duration=flightDuration(from,position,fromTarget,target,{reduced});
- if(!duration){apply(1);onComplete?.();return;}
  const state={t:0};
  flight=animate(state,{t:1,duration,ease:'inOutCubic',onUpdate:()=>apply(state.t),onComplete:()=>{flight=null;onComplete?.();}});
 }
@@ -297,7 +313,7 @@ async function enter(initialRoom=null){
    });
   };
   interior=createInterior($('#interior-canvas'),f,{
-   initialFloor:arrivalFloor,reduced,quality,solarMode,
+   initialFloor:arrivalFloor,reduced,quality,solarMode,quickTravel,
    onError:error=>{performanceReport.event('interior-error',{message:String(error.message)});exit();message('Interior graphics stopped. You can reopen the tour.');console.error(error);},
    onLifecycle:(type,detail)=>{performanceReport.event(type,detail);if(type==='floor-request'||type==='interior-context-lost')performanceReport.pause(type);},
    onFrame:sample=>{performanceReport.record({...sample,quality});acceptancePanel?.frame($('#interior-canvas'),sample);},
@@ -328,12 +344,12 @@ async function enter(initialRoom=null){
    onFloor:(l,rooms,layout)=>{
     chooseFloor(l);$('#floor-select').value=l;
     if(layout)minimap.setFloor(layout);
-    showRoomNavigation(innerWidth>760);
+    showRoomNavigation(!mobile);
     $('#room-list').replaceChildren();
     rooms.forEach((r,i)=>{
      const button=document.createElement('button');
      button.textContent=`${i+1}. ${r.name}`;
-     button.onclick=()=>{interior?.visit(i);if(innerWidth<761)showRoomNavigation(false);};
+     button.onclick=()=>{interior?.visit(i);if(mobile)showRoomNavigation(false);};
      $('#room-list').append(button);
     });
    },
@@ -360,6 +376,20 @@ function showRoomNavigation(open){
  $('#rooms-toggle').setAttribute('aria-expanded',String(open));
 }
 function bind(){
+ const switches=document.querySelectorAll('[data-quick-travel]');
+ for(const toggle of switches){
+  toggle.checked=quickTravel;
+  toggle.disabled=reduced;
+  if(reduced)toggle.parentElement.title='Quick travel follows your reduced motion preference.';
+  toggle.onchange=()=>{
+   quickTravel=toggle.checked;
+   for(const control of switches)control.checked=quickTravel;
+   try{localStorage.setItem(travelKey,quickTravel?'on':'off');}catch{/* session only */}
+   interior?.setQuickTravel(quickTravel);
+   if(quickTravel)flight?.complete();
+  };
+ }
+
  for(const id of ['toolbar','directory-toggle','atlas-open']){
   $('#'+id)?.addEventListener('click',()=>{
    xp.dismissWelcome?.();
@@ -395,7 +425,7 @@ function bind(){
   $('#search').value='';dist.value='0';updateDirectory();$('#search').focus();
  };
  if($('#destination-floor'))$('#destination-floor').onchange=e=>{if(entering)exit();chooseFloor(Number(e.target.value));};
- if($('#directory-toggle'))$('#directory-toggle').onclick=()=>{setLayers(false);const open=$('#directory').hidden;if(open&&entering)exit();$('#directory').hidden=!open;$('#directory-toggle').setAttribute('aria-expanded',String(open));if(open&&innerWidth<761&&$('#detail'))$('#detail').hidden=true;sheet();if(open)$('#search')?.focus();};
+ if($('#directory-toggle'))$('#directory-toggle').onclick=()=>{setLayers(false);const open=$('#directory').hidden;if(open&&entering)exit();$('#directory').hidden=!open;$('#directory-toggle').setAttribute('aria-expanded',String(open));if(open&&mobile&&$('#detail'))$('#detail').hidden=true;sheet();if(open&&!coarse)$('#search')?.focus();};
  if($('#directory-close'))$('#directory-close').onclick=()=>{closeDirectory();$('#directory-toggle').focus();};if($('#detail-close'))$('#detail-close').onclick=()=>{if(entering)exit();$('#detail').hidden=true;sheet();$('#directory-toggle')?.focus();};
  if($('#focus'))$('#focus').onclick=()=>focus();
  if($('#view-plan'))$('#view-plan').onclick=()=>{if(entering)exit();if(selected)planViewer.open(selected,arrivalFloor,arrivalRoom);};
@@ -445,7 +475,7 @@ async function boot(){
  const canvas=document.createElement('canvas');canvas.addEventListener('webglcontextcreationerror',event=>performanceReport.event('context-creation-error',{message:event.statusMessage}));
  // Reversed float depth removes the metre-scale depth steps that made layered
  // facades, copings and bands z-fight at the ~1.2 km aerial distance.
- renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false,alpha:false,reversedDepthBuffer:!legacyDepth});reversedDepth=renderer.capabilities.reversedDepthBuffer===true;renderer.debug.onShaderError=(gl,program)=>{throw new Error('WebGL shader compilation failed: '+gl.getProgramInfoLog(program));};renderer.setPixelRatio(exteriorPixelRatio(devicePixelRatio,quality,mobile));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;attachCanvas();
+ renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false,alpha:false,reversedDepthBuffer:!legacyDepth});reversedDepth=renderer.capabilities.reversedDepthBuffer===true;renderer.debug.onShaderError=(gl,program)=>{throw new Error('WebGL shader compilation failed: '+gl.getProgramInfoLog(program));};renderer.setPixelRatio(exteriorPixelRatio(devicePixelRatio,quality,mobile));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1;renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=!mobile;renderer.shadowMap.type=T.PCFShadowMap;attachCanvas();
  // Khronos PBR Neutral: ACES desaturated the bright daylight sky to grey-white
  // and shifted sunlit masonry hues; Neutral keeps base colours and a blue sky.
  // Height-dependent aerial perspective replaces three's depth-only fog chunks
@@ -453,7 +483,9 @@ async function boot(){
  installAerialPerspective(T.ShaderChunk);
  {const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');performanceReport.event('graphics-capabilities',{api:gl.getParameter(gl.VERSION),vendor:gl.getParameter(debug?debug.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE)});}
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();performanceReport.event('exterior-context-lost');performanceReport.pause('exterior-context-lost');flight?.pause();flyover=false;graphicsGeneration++;graphicsReady=false;planViewer.setTourAvailable(false);frameLoop?.stop();environmentTarget?.dispose();environmentTarget=null;if(scene)scene.environment=null;exit();message('Graphics paused · waiting for the browser to restore them');});
- scene=new T.Scene();scene.background=new T.Color(0x6a2848);scene.fog=new T.Fog(0xe88870,1700,4000);sky=createAtmosphere();scene.add(sky);camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.5,9000);camera.position.fromArray(aerialPosition());controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,10,70);controls.enableDamping=true;controls.maxPolarAngle=Math.PI/2-.02;controls.minDistance=8;controls.maxDistance=2300;controls.update();controls.addEventListener('start',()=>{xp.dismissWelcome?.();document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(null);});
+ scene=new T.Scene();scene.background=new T.Color(0x6a2848);scene.fog=new T.Fog(0xe88870,1700,4000);sky=createAtmosphere();scene.add(sky);camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.5,9000);camera.position.fromArray(aerialPosition());controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,10,70);controls.enableDamping=!reduced;
+ if(coarse){controls.dampingFactor=.22;controls.zoomSpeed=1.65;controls.rotateSpeed=1.18;controls.panSpeed=1.3;}
+ controls.maxPolarAngle=Math.PI/2-.02;controls.minDistance=8;controls.maxDistance=2300;controls.update();controls.addEventListener('start',()=>{xp.dismissWelcome?.();document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(null);});
  ambient=new T.AmbientLight(0xffead4,.28);scene.add(ambient);
  hemi=new T.HemisphereLight(0xffc090,0x3a2818,.85);scene.add(hemi);sun=new T.DirectionalLight(0xff9a48,2.4);sun.position.set(-400,180,-1200);{sun.castShadow=true;sun.shadow.mapSize.set(mobile?1024:2048,mobile?1024:2048);sun.shadow.camera.left=-700;sun.shadow.camera.right=700;sun.shadow.camera.top=700;sun.shadow.camera.bottom=-700;sun.shadow.camera.far=2400;sun.shadow.normalBias=.6;}scene.add(sun);rim=new T.DirectionalLight(0xb08cff,1.15);rim.position.set(420,180,380);scene.add(rim);
  prismFill=new T.PointLight(0xffc070,1800,220,2);prismFill.position.set(0,70,-315);scene.add(prismFill);
@@ -486,6 +518,10 @@ async function boot(){
  // Quality gates the shadow budget (map size and PCF softness). Applied from the
  // render loop so any quality change, from any control, takes effect next frame.
  let renderQuality=null;
+ const needsShadows=shadowRefresh();
+ let moving=false,lastGesture=-Infinity;
+ controls.addEventListener('start',()=>{moving=true;});
+ controls.addEventListener('end',()=>{moving=false;lastGesture=performance.now();invalidateExterior();});
  const applyRenderProfile=()=>{
   renderQuality=quality;const profile=renderProfile(quality,mobile,{maxTextureSize:renderer.capabilities.maxTextureSize});
   if(setShadowMapSize(sun,profile.shadowMapSize))invalidateExterior();
@@ -500,7 +536,13 @@ async function boot(){
   controls.update();
   // With motion reduced, the fleet and landscape have a fixed clock. A stationary
   // view can retain its last GPU frame until camera, layers or loaded assets change.
+  const steering=moving||!!flight||now-lastGesture<160;
+  if(mobile&&quality==='balanced'){
+   const ratio=steering?1:exteriorPixelRatio(devicePixelRatio,quality,true);
+   if(renderer.getPixelRatio()!==ratio){renderer.setPixelRatio(ratio);invalidateExterior();}
+  }
   if(reduced&&!exteriorDirty&&!performanceReport.active&&!acceptancePanel&&!pendingReadyEvent)return;
+  const changed=exteriorDirty;
   exteriorDirty=false;
   landscape?.update(clock,camera.position);infrastructure?.update(clock);fleets?.update(clock,camera.position);
   streetFurniture?.userData.update(camera.position);for(const building of buildings)building.userData.updateDetails?.(camera.position);sky.position.copy(camera.position);sky.material.uniforms.time.value=clock;
@@ -508,7 +550,9 @@ async function boot(){
   if(renderQuality!==quality)applyRenderProfile();
   // checkPostprocessing may drop MSAA after a resize or context restore.
   if(composer?.fxaa)composer.fxaa.enabled=composer.renderTarget1.samples===0&&!mobile;
-  fitSunShadow(controls.target,orbitDistance,sun.userData.direction);
+  const {extent}=fitSunShadow(controls.target,orbitDistance,sun.userData.direction);
+  if(mobile)renderer.shadowMap.needsUpdate=needsShadows(now,sun.target.position,extent,solarMode,
+   !sun.shadow.map||!!pendingReadyEvent||(changed&&!steering));
   renderer.info.autoReset=false;renderer.info.reset();
   if(composer)composer.render();else renderer.render(scene,camera);
   if(pendingReadyEvent){performanceReport.event(pendingReadyEvent,{effects:!!composer,width:renderer.domElement.width,height:renderer.domElement.height});if(pendingReadyEvent==='exterior-context-restored')message('Graphics restored');pendingReadyEvent=null;reveal();}
@@ -521,9 +565,11 @@ async function boot(){
    const waterFactor=Math.max(0,1-Math.max(0,nearestLake)/140);
    xp.sound.updateScene({altitude:Math.max(0,camera.position.y),waterFactor,interior:false,dusk:solarPreset(solarMode).duskLevel});
   }
-  if(showLabels){
+  if(showLabels&&(changed||!!flight||frames===1)){
    const far=camera.position.length()>800;const occupied=[];const host=document.getElementById('markers');
-   for(const {el,f} of markers){
+   // Place the selected marker first so a nearby label cannot hide it.
+   const ordered=selected?markers.slice().sort((a,b)=>Number(b.f.id===selected.id)-Number(a.f.id===selected.id)):markers;
+   for(const {el,f} of ordered){
     if(!el.isConnected&&host)host.append(el);
     projected.set(f.x,facilityHeight(f)+8,f.z);
     const ahead=viewPoint.copy(projected).applyMatrix4(camera.matrixWorldInverse).z<-camera.near;
@@ -531,7 +577,7 @@ async function boot(){
     const x=(projected.x*.5+.5)*innerWidth,y=(-projected.y*.5+.5)*innerHeight;
     let visible=ahead&&viewPoint.z>-camera.far&&x>16&&x<innerWidth-16&&y>90&&y<innerHeight-135;
     if(innerWidth<=760&&far&&f.id%2===0&&selected?.id!==f.id)visible=false;
-    if(visible&&occupied.some(p=>Math.hypot(p[0]-x,p[1]-y)<28))visible=false;
+    if(visible&&occupied.some(p=>Math.hypot(p[0]-x,p[1]-y)<(coarse?35:28)))visible=false;
     if(visible){occupied.push([x,y]);el.style.transform=`translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-50%)`;}
     el.hidden=!visible;
    }

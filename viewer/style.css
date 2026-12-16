@@ -317,3 +317,40 @@ body:has(#map-fallback) #status { display: none; }
   .interior-top .quality-control select { width: 116px; }
   #rooms { max-height: calc(100dvh - 185px); }
 }
+
+/* Direct room navigation stays available with one thumb, in either orientation. */
+.room-travel { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.room-travel input { accent-color: var(--teal); width: 18px; height: 18px; }
+#rooms:has(#room-list[hidden]) .room-travel { display: none; }
+@media (pointer:coarse) {
+  button, select, .marker, #touch-controls { touch-action: manipulation; }
+  .marker { width: 32px; height: 32px; }
+  #toolbar button { min-height: 44px; }
+  #detail .destination-floor, #detail .destination-room { margin-top: 6px; }
+  #detail #facility-name { margin: 4px 0; }
+  #detail #facility-district { margin: 4px 0 8px; }
+  #detail .facts { padding: 8px 0; }
+}
+@media (max-width:760px) and (min-height:541px) {
+  #rooms:has(#room-list:not([hidden])) { max-height: 46dvh; }
+  #room-list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; overflow: visible; }
+  #room-list button { width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 6px 8px; overflow-wrap: anywhere; }
+  #detail { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 10px 14px; }
+  #detail > *, #detail::before { grid-column: 1 / -1; }
+  #detail > :is(#focus,#view-plan) { grid-column: auto; }
+  #detail > button { margin-top: 0; }
+  #detail > label { display: grid; grid-template-columns: 94px minmax(0,1fr); align-items: center; margin: 0; }
+  #detail > label select { width: 100%; margin: 0; font-size: 16px; padding: 8px; }
+  #detail .panel-heading { min-height: 44px; }
+  #detail #facility-name, #detail #facility-district { margin: 0; }
+  #detail .facts { display: flex; padding: 6px 0; }
+  #detail .facts > div { display: flex; align-items: center; gap: 6px; }
+  #detail .facts b { font-size: 16px; }
+  #detail .facts small { margin: 0; font-size: 8px; }
+  #detail::before { justify-self: center; margin: 0; }
+  #detail #area-note { margin: 0; }
+  #directory { bottom: calc(137px + env(safe-area-inset-bottom)); }
+}
+@media(min-width:761px) {
+ #rooms { padding: 12px 14px; max-height: calc(100dvh - 135px); }
+}

@@ -16,7 +16,7 @@ export function createFacility(f,options={}){
  root.userData.envelopeHeight=height;
  // Roof plant on the free deck area planned against the full envelope; merged
  // into existing finish meshes, so it adds triangles but no draw calls.
- addRoofscape(root,f);
+ if(!options.skipPlant)addRoofscape(root,f);
  root.name=f.key;root.position.set(f.x,0,f.z);
  root.userData.referenceSource='CF-'+String(f.id).padStart(2,'0')+'_Facility_Infographic.png';
  root.userData.referenceInterpretation='Observed facade reconstruction; hidden elevations and dimensions inferred';

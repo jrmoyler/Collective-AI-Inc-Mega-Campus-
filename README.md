@@ -10,18 +10,34 @@ Select any facility in the scene or searchable directory, then choose **Explore 
 
 Search for a facility number, a floor, or a room. Try `Prism observation gallery` or `CF-03 B2`. Choose a destination, then open the floor plan or enter the building. The address bar tracks the destination, so copying the link shares the current stop. For example, `/?facility=CF-01&floor=12&room=2&inside=1` opens the Prism observation gallery. Room and floor numbers start at one.
 
+Touch devices enable **Quick travel** by default. Tap **Explore this floor** and choose a destination to jump there, or disable Quick travel in **Systems** or on the floor menu to follow a guided route. The choice is remembered on the device. Reduced motion always skips the trip. Hold an arrow to walk and drag the scene to look around.
+
 The exterior uses Three.js. Entering a building loads Babylon.js alongside a losslessly packed character asset. The production build generates that binary from the tracked mesh data. Both fonts ship locally with their licenses. On browsers without WebGL the directory, map and floor plans stay available.
 
 ## Rebuild the Blender assets
 
-Blender 5.3.1 generated both live GLBs. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
+Blender 5.3.1 generated both live GLBs and the bentwood seating mesh used on all 74 floors. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
 
 ```sh
 BLENDER=blender-5.3.1
 "$BLENDER" --version
 "$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_reference_node.py
 "$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_street_furniture.py
-node --test tests/synergy-node.test.js tests/street-furniture.test.js
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/blender_interior_seating.py
+node --test tests/synergy-node.test.js tests/street-furniture.test.js tests/interior-furnishings.test.js
+```
+
+## Review the building models
+
+After changing a building, run `node scripts/plan-roofs.mjs` to fit mechanical equipment to exposed service decks. The [building review](evidence/campus-renewal/README.md) covers the 35 models, furniture and touch navigation. To reproduce the isolated geometry review in a temporary directory, use the same Blender version as above.
+
+```sh
+export CAMPUS_FACILITY_GLB_DIR="$(mktemp -d)"
+export CAMPUS_FACILITY_REVIEW_OUTPUT="$(mktemp -d)"
+export CAMPUS_FACILITY_WIDTH=860 CAMPUS_FACILITY_HEIGHT=650 CAMPUS_FACILITY_SAMPLES=5
+node scripts/export_facility_review.mjs
+"$BLENDER" -b --factory-startup --python-exit-code 1 --python scripts/render_facility_review.py
+echo "$CAMPUS_FACILITY_REVIEW_OUTPUT"
 ```
 
 ## Validation

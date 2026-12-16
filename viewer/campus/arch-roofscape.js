@@ -148,10 +148,18 @@ function absorb(root,group){
 // never land inside a compound. planRoofscape regenerates the table.
 // Entrance canopies and pavilion porches sit below 8 m or outside the
 // canonical footprint; plant belongs on occupied roofs only.
-export function planRoofscape(root,{w=Infinity,d=Infinity,limit=2}={}){
+// A free patch of geometry can still be occupied in the facility program.
+// Preserve the Prism observatory, Vault wings, creator terraces, drone ports,
+// and Eden grow towers. The library's central circle is a glazed reading atrium.
+const reservedRoofs=new Set([1,3,6,9,11]);
+const serviceLevels={13:26,14:24,15:25,16:17,17:26,18:30,19:34,22:23,23:23,24:23};
+export function planRoofscape(root,{id,w=Infinity,d=Infinity,limit=2}={}){
+ if(reservedRoofs.has(id))return [];
  const plan=[];
  for(const roof of freeRoofRectangles(roofHeightField(root))){
   if(plan.length>=limit)break;
+  if(roof.y<(serviceLevels[id]??MIN_ROOF))continue;
+  if(id===4&&Math.abs(roof.x)-roof.width/2<12)continue;
   if(Math.abs(roof.x)+roof.width/2>w/2+1||Math.abs(roof.z)+roof.depth/2>d/2+1)continue;
   if(plan.length&&roof.width*roof.depth<80)continue;
   if(!plantCompound(new Batch(),roof))continue;

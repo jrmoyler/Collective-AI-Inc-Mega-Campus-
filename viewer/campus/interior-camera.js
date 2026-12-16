@@ -67,9 +67,9 @@ export function walkProfile(length,{speed=1.45,accel=1.1}={}){
 
 // A flight from the current pose along the route, ending composed on the room.
 // focus = [x,z] the visitor should face on arrival (room centre or feature wall).
-export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focusHeight=1.45,speed=1.45,turnTime=.7,lookAhead=2.2}){
+export function planFlight({from,yaw=0,pitch=0,route=[],focus=null,eye=1.67,focusHeight=1.45,speed=1.45,accel=1.1,turnTime=.7,lookAhead=2.2}){
  const points=filletRoute([from,...route]);
- const path=pathSampler(points),profile=walkProfile(path.total,{speed});
+ const path=pathSampler(points),profile=walkProfile(path.total,{speed,accel});
  const end=path.at(path.total);
  const faceTo=focus&&dist(end,focus)>.3?focus:null;
  const finalYaw=faceTo?Math.atan2(faceTo[0]-end[0],faceTo[1]-end[1]):(path.total>.1?heading(path.total-.1):yaw);
@@ -111,3 +111,23 @@ export function roomFocus(room,stop,index=0){
 
 // Keyboard look: yaw rate (rad/s) eased toward a target so held keys feel weighted.
 export function approach(current,target,rate,dt){const k=1-Math.exp(-rate*dt);return current+(target-current)*k;}
+
+
+// The fast route still follows the door centres at a brisk pace. Use direct
+// arrival for long jumps rather than racing through walls at flight speed.
+export const guidedPace=Object.freeze({speed:2.05,accel:3.5,turnTime:.4});
+
+// Start precisely enough to step through doors, then stride down long hallways.
+// Integrate the ramp so a long press covers the same distance at 30 and 120 Hz.
+export function manualDistance(seconds){
+ const base=1.8,extra=1.6,start=.22,ramp=.62;
+ const t=Math.max(0,seconds-start);
+ return seconds*base+extra*(t<ramp?t*t/(2*ramp):t-ramp/2);
+}
+
+// Babylon consumes CSS-pixel deltas, not backing-store pixels. With touch
+// inertia off, a drag across the phone's short side should turn ~120 degrees.
+export function touchSensibility(width,height){
+ const span=Math.min(width||390,height||844);
+ return Math.max(320,Math.min(620,span))/(2*Math.PI/3);
+}

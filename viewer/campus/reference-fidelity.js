@@ -91,7 +91,7 @@ export function createReferenceFidelityDetail(f){
  switch(id){
   case 1:
       for(const q of [-.19,-.05,.09])ribWall(b,q*w,h*.10,d*.402,w*.085,h*.73,3,'gold',.17);
-   terrace(b,w*.31,h*.69,d*.19,w*.38,d*.16);tags.push('oculus crown','asymmetric deep facade','cantilever terrace');
+   terrace(b,w*.31,h*.66+.17,d*.410,w*.25,d*.05);tags.push('oculus crown','asymmetric deep facade','cantilever terrace');
    break;
   case 2:
    equipmentCourt(b,w*.16,h*.92,-d*.30,w*.42,d*.19,7);equipmentCourt(b,-w*.23,h*.925,-d*.32,w*.25,d*.14,4);
@@ -104,12 +104,12 @@ export function createReferenceFidelityDetail(f){
    tags.push('fortified approach','vault drums','deep security reveals');
    break;
   case 4:
-      terrace(b,-w*.32,h*.77,d*.18,w*.27,d*.23);terrace(b,w*.32,h*.69,d*.14,w*.27,d*.20);
-   canopy(b,0,h*.28,d*.46,w*.44,d*.10,'dark');tags.push('knowledge crown','linked terraces','library connector');
+      terrace(b,-w*.32,h*.75+.10,d*.45,w*.27,d*.06);terrace(b,w*.32,h*.50+.10,d*.38,w*.27,d*.08);
+   canopy(b,0,h*.267,d*.46,w*.44,d*.10,'dark');tags.push('knowledge crown','linked terraces','library connector');
    break;
   case 5:
    portal(b,-w*.24,h*.40,-d*.31,w*.43,h*.46,2.2);portal(b,w*.24,h*.40,-d*.31,w*.35,h*.36,1.4);
-   sawtooth(b,-w*.22,h*.97,-d*.03,w*.43,d*.25,5);
+   for(const z of [-.30,-.15,0,.15])frame(b,-w*.23,h*.40,z*d,w*.45,h*.58,'dark');
    tags.push('production cutaway','stage roof truss','media facade composition');
    break;
   case 6:
@@ -118,31 +118,42 @@ export function createReferenceFidelityDetail(f){
    tags.push('angled launch frontage','stacked setbacks','occupied launch facade');
    break;
   case 7:
-   sawtooth(b,0,h*.72,-d*.10,w*.82,d*.52,7);equipmentCourt(b,w*.24,h*.74,d*.17,w*.32,d*.22,5);
-   for(let i=0;i<5;i++)portal(b,-w*.36+i*w*.18,0,d*.47,w*.13,h*.49,.8);
+   equipmentCourt(b,w*.26,h*.70+.33,d*.15,w*.30,d*.1,5);
+   for(let i=0;i<3;i++)frame(b,-w*.02+i*w*.18,0,d*.466,w*.16,h*.34,'dark');
    tags.push('factory roof courts','northlight sawtooth','production bays');
    break;
   case 8:
-   portal(b,0,0,d*.48,w*.86,h*.72,2.6);for(const x of [-w*.32,w*.32])line(b,'gold',[[x,h*.20,-d*.42],[x,h*.84,d*.38]],.26);
+   for(const x of [-w*.36,w*.36])line(b,'gold',[[x,h*.665,-d*.42],[x,h*.665,d*.42]],.17);
    for(const z of [-d*.26,0,d*.26])frame(b,0,h*.10,z,w*.64,h*.55,'steel');tags.push('manufacturing portal','overhead crane structure','dense occupied hall');
    break;
   case 9:
-   for(let a=0;a<Math.PI*2;a+=Math.PI/6){const x=Math.cos(a)*w*.38,z=Math.sin(a)*d*.35;cylinder(b,'dark',x,h*.81,z,Math.min(w,d)*.035,.18,Math.min(w,d)*.035,20);ring(b,'gold',x,h*.92,z,Math.min(w,d)*.028,.05);}
-   arc(b,0,h*.60,0,w*.43,d*.40,0,Math.PI*2,36,'steel',.17);portal(b,-w*.35,0,d*.37,w*.21,h*.42,1.3);
+   // The twenty landing pads live on the structural horseshoe. Add the tower's
+   // antennae here without duplicating pad rings above the flight surface.
+   for(const x of [-.045,.045])cylinder(b,'steel',w*x,h*1.23+1.25,-d*.05,.09,1.8,.06,8);
+   arc(b,0,h*1.23+.38,-d*.05,w*.076,w*.076,0,Math.PI*2,24,'steel',.09);
    tags.push('circular terminal organization','roof pads','terminal envelope');
    break;
   case 10:
-   for(let i=0;i<7;i++){const x=-w*.39+i*w*.13;frame(b,x,0,d*.47,w*.105,h*.42,'dark');b.box('steel',x,h*.44,d*.485,w*.10,.20,2.2);}
-   equipmentCourt(b,w*.25,h*.92,-d*.27,w*.28,d*.22,6);ribWall(b,0,h*.12,d*.455,w*.90,h*.55,22,'steel',.14);
+   for(const fraction of [-.08,.07,.22,.37]){
+    const x=fraction*w;
+    frame(b,x,0,d*.452+.18,w*.13,5.4,'dark');
+    for(const side of [-1,1])b.box('warm',x+side*w*.058,4.75,d*.452+.16,.12,.45,.05);
+   }
+   ribWall(b,w*.155,6.6,d*.45+.59,w*.57,h*.9-7.4,22,'steel',.07);
    tags.push('warehouse fascia','loading frontage','roof equipment density');
    break;
   case 11:
-   for(const [x,z,r] of [[-.22,-.14,.20],[.23,-.12,.17]]){for(let y=h*.23;y<h*.84;y+=h*.12){ring(b,'leaf',x*w,y,z*d,r*w*.82,.22);ring(b,'magenta',x*w,y+.28,z*d,r*w*.77,.035);}}
+   for(const [x,z,r,hh] of [[-.22,-.14,.20,1],[.23,-.12,.17,.83]]){
+    for(let i=0;i<12;i++){
+     const a=(i+.5)*Math.PI/6;
+     b.box('magenta',w*(x+Math.cos(a)*r*.93),h*(hh+.25)/2,d*z+Math.sin(a)*r*w*.93,.045,h*(hh-.27),.045);
+    }
+   }
    tags.push('growing tower layers','planted roof curves','farm facade depth');
    break;
   case 12:
-   for(const side of [-1,1]){arc(b,side*w*.30,h*.48,0,w*.19,d*.43,-Math.PI/2,Math.PI/2,20,'white',.22);for(let i=0;i<4;i++){const z=-d*.28+i*d*.18;b.box('white',side*w*.30,1.1,z,2.3,1.5,3.3);b.box('blueGlass',side*w*.30,1.3,z+d*.04,2.0,1.1,.035);}}
-   plantedEdge(b,0,.28,0,w*.24,d*.40);tags.push('curved clinic perimeter','care courtyards','visible pod rhythm');
+   for(const side of [-1,1])for(let i=0;i<4;i++){const z=-d*.28+i*d*.18;b.box('white',side*w*.33,1.1,z,2.3,1.5,3.3);b.box('blueGlass',side*w*.33,1.3,z+1.68,2.0,1.1,.035);}
+   for(const side of [-1,1])plantedEdge(b,side*w*.135,.70,0,w*.10,d*.18);tags.push('curved clinic perimeter','care courtyards','visible pod rhythm');
    break;
   case 13:case 14:case 15:case 16:case 17:case 18:case 19:case 20:case 21:case 22:case 23:case 24:
    // CF-13..24 details live beside their envelopes so they land on the
@@ -150,7 +161,7 @@ export function createReferenceFidelityDetail(f){
    referenceDetail13to24(b,f,tags);
    break;
   case 25:{
-   const dz=d*.16,R=w*.145,lv=h*1.13/4;
+   const dz=d*.245,R=w*.145,lv=h*1.13/4;
    for(let i=1;i<4;i++){ring(b,'leaf',0,i*lv+.8,dz,R-2.25,.28);for(let k=0;k<12;k++){const a=k*Math.PI/6+i*.3;b.box('leaf',Math.sin(a)*(R-2.3),i*lv-.45,dz+Math.cos(a)*(R-2.3),1.1,1.3,.35,a);}}
    for(let i=0;i<4;i++){const x=-w*.27+i*5;cylinder(b,'white',x,.23+2.5,-d*.5-2.8,2,5,2,24);ring(b,'gold',x,5.1,-d*.5-2.8,2.02,.08);cylinder(b,'steel',x,5.5,-d*.5-2.8,.5,.8,.35,12);}
    tags.push('bio-energy core','atrium hanging gardens','digester tank row');

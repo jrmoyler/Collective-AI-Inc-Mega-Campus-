@@ -1,3 +1,5 @@
+import {createSkyline} from './skyline.js';
+import {woodlandDetail} from './woodland.js';
 import {roadDefs} from './road-layout.js';
 // @ts-nocheck
 import * as T from 'three';
@@ -81,6 +83,11 @@ function groundMaterial(site,{stripes=0}={}){
   vec3 gCol=mix(gDark,gLush,.35+.65*mix(smoothstep(.25,.75,gMeso),.6,gFar*.7));
   gCol=mix(gCol,gDry,smoothstep(.5,.82,gMacro)*(.4-.35*gSite.g)*(1.0-gFar*.5));
   gCol=mix(gCol,gLush*1.1,gSite.g*.5);
+  // Wet hollows, brighter meadow patches and a gradual handoff to the
+  // wooded apron. Break up large distant fields without more geometry.
+  float meadow=smoothstep(660.,1040.,length(gp*vec2(.89,1.)));
+  vec3 heath=mix(vec3(.028,.058,.022),vec3(.144,.138,.041),smoothstep(.26,.76,gMacro*.65+gMeso*.35));
+  gCol=mix(gCol,heath,meadow*.87);
   gCol*=.88+.24*gMicro;
   // Leaf litter and shade beneath canopies ground the trees.
   gCol=mix(gCol,vec3(.036,.038,.018),gSite.r*.62);
@@ -626,8 +633,23 @@ export function createLandscape(){
   }
  }
 
+ // Irregular fingers of woodland bridge the old hard 875 m forest edge.
+ // Keep this outer seed stream separate from the campus planting schedule.
+ const edgeRandom=seeded(44941),edgeTarget=trees.length+3750;
+ for(let i=0;i<600&&trees.length<edgeTarget;i++){
+  const a=edgeRandom()*Math.PI*2,rad=627+edgeRandom()*532;
+  const cx=Math.cos(a)*rad*SITE.width/SITE.depth,cz=Math.sin(a)*rad;
+  const density=groveAt(cx,cz);
+  if(density<.27)continue;
+  for(let j=0;j<38*density&&trees.length<edgeTarget;j++){
+   const angle=edgeRandom()*Math.PI*2,r=Math.sqrt(edgeRandom())*49;
+   const x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r;
+   plant(x,z,'forest');
+  }
+ }
+
  // Site map: R = canopy shade/litter, G = moist margins near water.
- const siteSize=512,siteMin=new T.Vector2(-1024,-1024),siteExtent=new T.Vector2(2048,2048);
+ const siteSize=512,siteMin=new T.Vector2(-1400,-1250),siteExtent=new T.Vector2(2800,2500);
  const shadeField=new Float32Array(siteSize*siteSize),toPx=(x,z)=>[(x-siteMin.x)/siteExtent.x*siteSize,(z-siteMin.y)/siteExtent.y*siteSize];
  for(const t of trees){
   const [px,pz]=toPx(t.x,t.z),rp=t.r*1.15/siteExtent.x*siteSize,R=Math.ceil(rp*1.4);
@@ -637,10 +659,17 @@ export function createLandscape(){
  }
  const siteTexture=dataTexture(siteSize,(data,S)=>{
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){
-   const o=(y*S+x)*4,wx=siteMin.x+(x+.5)/S*siteExtent.x,wz=siteMin.y+(y+.5)/S*siteExtent.y;
-   let moist=0;for(const [i,[lx,lz,rx,rz]] of LAKES.entries()){const q=Math.hypot((wx-lx)/(rx+30),(wz-lz)/(rz+30));moist=Math.max(moist,1-T.MathUtils.smoothstep(q,.75,1));}
+   const o=(y*S+x)*4;
    const edge=(x<2||y<2||x>S-3||y>S-3)?0:1;
-   data[o]=Math.min(255,shadeField[y*S+x]*200)*edge;data[o+1]=moist*255*edge;data[o+2]=0;data[o+3]=255;
+   data[o]=Math.min(255,shadeField[y*S+x]*200)*edge;data[o+3]=255;
+  }
+  // Stamp moisture only in the bounding box of each basin.
+  for(const [lx,lz,rx,rz] of LAKES){
+   const [cx,cz]=toPx(lx,lz),w=(rx+30)*S/siteExtent.x,h=(rz+30)*S/siteExtent.y;
+   for(let y=Math.floor(cz-h);y<cz+h;y++)for(let x=Math.floor(cx-w);x<cx+w;x++){
+    const q=Math.hypot((x+.5-cx)/w,(y+.5-cz)/h),o=(y*S+x)*4+1;
+    data[o]=Math.max(data[o],255*(1-T.MathUtils.smoothstep(q,.75,1)));
+   }
   }
  },{repeat:false});
  siteTexture.wrapS=siteTexture.wrapT=T.ClampToEdgeWrapping;
@@ -703,6 +732,8 @@ export function createLandscape(){
   shrubMesh.computeBoundingSphere();root.add(shrubMesh);
  }
 
+ const updateWoodland=woodlandDetail(root,speciesMeshes,root.getObjectByName('shrubs'));
+
  // ---- Pond margins: rock clusters and emergent reeds in selected coves ----
  const rockGeo=new T.IcosahedronGeometry(1,1);{const p=rockGeo.attributes.position,rr=seeded(404);for(let i=0;i<p.count;i++){const k=.78+rr()*.4;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k*.62,p.getZ(i)*k);}rockGeo.computeVertexNormals();}
  const reedGeo=(()=>{const rr=seeded(808),pos=[],col=[];
@@ -763,15 +794,14 @@ export function createLandscape(){
  }
  postMesh.name='lamps';headMesh.name='lamp-heads';root.add(postMesh,headMesh);
 
- // The references specify a forest buffer. Remove the invented 70-building
- // background district: repeating stepped towers confused the campus identity.
+ root.add(createSkyline());
 
  root.add(b.finish('roads-gardens-street-furniture'));
  return {
   root,roads,kineticMats,overlooks,
   // An optional eye position drives groundcover compaction; otherwise the eye
   // of the last perspective render is used.
-  update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);},
+  update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);updateWoodland(eye);},
   setSolar(direction,color){
    if(direction)waterUniforms.uSunDir.value.copy(direction).normalize();
    if(color!==undefined)waterUniforms.uSunColor.value.set(color);

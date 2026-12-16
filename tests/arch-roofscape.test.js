@@ -5,16 +5,20 @@ import {Box3} from 'three';
 globalThis.document={createElement:()=>createCanvas(512,96)};
 const {FACILITIES}=await import('../viewer/campus/data.js');
 const {createFacility}=await import('../viewer/campus/buildings.js');
-const {roofHeightField,plantCompound,ROOF_CELL}=await import('../viewer/campus/arch-roofscape.js');
+const {planRoofscape,roofHeightField,plantCompound,ROOF_CELL}=await import('../viewer/campus/arch-roofscape.js');
 const {ROOF_PLAN}=await import('../viewer/campus/arch-roof-plan.js');
 const {Batch}=await import('../viewer/campus/geometry.js');
 
 test('roof plant compounds stay on free, exposed roof deck inside each canonical footprint',()=>{
- assert.ok(Object.keys(ROOF_PLAN).length>=25,'most occupied roofs carry plant');
+ // Check the actual available space on every building. The previous minimum
+ // count forced plant onto roof gardens and the CF-15 athletics field.
+ for(const id of [1,3,6,9,11])assert.equal(ROOF_PLAN[FACILITIES[id-1].key],undefined);
+ assert.ok((ROOF_PLAN['CF-15']||[]).every(r=>r.y>=25));
  for(const f of FACILITIES){
-  const plan=ROOF_PLAN[f.key];if(!plan)continue;
+  const plan=ROOF_PLAN[f.key]||[];
   // Planned against the eager envelope: approach detail must not land in a compound either.
-  const root=createFacility(f);root.position.set(0,0,0);root.traverse(o=>{if(o.name.endsWith('-roof-plant'))o.visible=false;});
+  const root=createFacility(f,{skipPlant:true});root.position.set(0,0,0);
+  assert.deepEqual(plan,planRoofscape(root,f),f.key+' regenerate with node scripts/plan-roofs.mjs');
   for(const roof of plan){
    assert.ok(Math.abs(roof.x)+roof.width/2<=f.w/2+1&&Math.abs(roof.z)+roof.depth/2<=f.d/2+1,`${f.key} plant stays inside its footprint`);
    assert.ok(roof.y>=8,`${f.key} plant sits on an occupied roof, not a canopy`);

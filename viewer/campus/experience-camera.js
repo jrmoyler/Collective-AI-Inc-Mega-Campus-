@@ -196,8 +196,8 @@ export function streetShot(f, { obstacles = [], aspect = 16 / 9, fov = 42, free 
 }
 
 /** Longer moves take longer, within the 0.9–2.2 s band; reduced motion is instant. */
-export function flightDuration(from, to, fromTarget = from, toTarget = to, { reduced = false } = {}) {
-  if (reduced) return 0;
+export function flightDuration(from, to, fromTarget = from, toTarget = to, { reduced = false, quickTravel = false } = {}) {
+  if (reduced || quickTravel) return 0;
   const travel = Math.max(length(sub(to, from)), length(sub(toTarget, fromTarget)) * .6);
   return Math.round(clamp(900 + travel * .9, 900, 2200));
 }

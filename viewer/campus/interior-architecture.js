@@ -6,6 +6,7 @@ import {galleryBays,galleryFrontages,mountArrivalBoards,gallerySchedule,programW
 import {roomIdentity,furnishRoomIdentity} from './room-identity.js';
 import {slidingDoor,ceilingReveal,rearCove,slatWall} from './interior-joinery.js';
 import {furnishObservatory} from './interior-observatory.js';
+import {dressTables,furnishCirculation,furnishWallBays} from './interior-furnishings.js';
 import {populateLargeRoom} from './interior-population.js';
 // Bake oriented room vertices: Babylon and offline glTF consume the same buffers.
 function place(group,r){
@@ -160,7 +161,9 @@ export function createInteriorGeometry(f,level=0){
    populateHall(furniture,r,kind);populateLargeRoom(furniture,r,kind);
   }
   if(!profile.technical&&r.w>7&&r.d>6){if(authored.seed&1)planter(furniture,r.x-r.w*.34,r.z-side*r.d*.31,.36);if(authored.seed&2)planter(furniture,r.x+r.w*.34,r.z-side*r.d*.31,.36);}
-  const occupants=new InteriorKit(`occupants room ${i+1}`),occupiedSeats=furnishOccupants(occupants,furniture,r,authored);const people=occupants.finish(false);people.userData.occupiedSeats=occupiedSeats;people.userData.identityKey=authored.key;place(people,source);root.add(people);const room=furniture.finish(true);room.userData.kind=kind;room.userData.fitout=profile;room.userData.identityKey=authored.key;room.userData.geometrySignature=authored.geometrySignature;place(room,source);root.add(room);
+  dressTables(furniture,authored);
+  const wallBays=furnishWallBays(furniture,r,authored,kind);
+  const occupants=new InteriorKit(`occupants room ${i+1}`),occupiedSeats=furnishOccupants(occupants,furniture,r,authored);const people=occupants.finish(false);people.userData.occupiedSeats=occupiedSeats;people.userData.identityKey=authored.key;place(people,source);root.add(people);const room=furniture.finish(true);room.userData.wallBays=wallBays;room.userData.kind=kind;room.userData.fitout=profile;room.userData.identityKey=authored.key;room.userData.geometrySignature=authored.geometrySignature;place(room,source);root.add(room);
   const shell=k.finish(true);shell.userData.identityKey=identity.key;shell.userData.daylight=!!daylightDirection;shell.userData.daylightDirection=daylightDirection;place(shell,source);root.add(shell);
  }
  const k=new InteriorKit('architecture circulation');
@@ -196,5 +199,6 @@ export function createInteriorGeometry(f,level=0){
   k.box('elevator door seam','graphite',x-side*.13,1.5,z,.012,2.8,.012,.001);
  }
  mountArrivalBoards(k,layout,gallery);
+ root.userData.banquettes=furnishCirculation(k,layout,gallery,f.id,level);
  root.add(k.finish(true));root.userData.layout=layout;return {root,layout};
 }
