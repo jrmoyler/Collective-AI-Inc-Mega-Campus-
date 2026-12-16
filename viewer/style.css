@@ -23,7 +23,9 @@ body.exploring #scene-caption{display:none}#scene-caption h1{font-size:28px}#sce
 header {
   padding-top: max(12px, env(safe-area-inset-top));
   border-bottom: 1px solid #34404e;
-  background: #09101d;
+  /* An opaque full-width layer can clip the opposite edge of the WebGL
+     surface in Chromium when the compositor skips covered pixels. */
+  background: rgba(9,16,29,.96);
 }
 .brand .mark { color: var(--gold); }
 .head-stats { gap: 18px; }
