@@ -26,6 +26,7 @@ Run `npm run test:operations` after building to exercise the touch controls, han
 
 ## Solar homes and the proposed district connection
 
+- **Both sites** (`/?view=region`) fits the Mega Campus and New Albany Village Center in one 3D view. Zoom out with the wheel or pinch inward to reach the same view. Tap a destination label to fly there, or zoom in over that site. On phones the camera looks east along the proposed road so both sites fit vertically. The line shows the simulated exchange with the four solar homes. Teal runs toward campus, gold toward homes and gray indicates no transfer.
 - **New Albany map** opens directly from the main toolbar, the Visitor atlas or the schematic campus map. Pan, zoom and pick a location on the registered map. In 3D, drag to orbit, right-drag or use two fingers to pan, and scroll or pinch to zoom. **City map** returns to the map and marks your current focus.
 - **Smart homes** shows Court, Gallery, Terrace and Canopy. Tap a house on the map or in 3D, then **Enter home**. Walk with the touch stick or WASD, drag to look around, or use the room menu. Terrace and Canopy have working stairs. **Exit home** or Escape restores the exterior. A link such as `/?view=new-albany&place=2&walk=1` opens Terrace directly.
 - **Impact** compares the proposed connection with independent operation over the next 15 minutes. Change sunlight, EV load or outage status to see which homes draw power or send solar energy to campus. **Explore** folds the simulation controls away.
@@ -33,7 +34,7 @@ Run `npm run test:operations` after building to exercise the touch controls, han
 - **Energy** (`/?view=grid`) includes 17 equipment and facility views. Switch to clouds, add EV demand or interrupt the grid. Open **Energy balance** to compare demand cases and advance with **+15 min**. The [engineering source register and simulation assumptions](docs/energy-infrastructure.md) explain the model. The [illustrated walkthrough](evidence/district/README.md) shows the expected readings for export, import and an outage.
 - **Fleet** (`/?view=fleet`) follows the moving shuttle, freight truck or rover. **Drone** switches between cargo and survey flights. Review [road vehicles](evidence/road-fleet), [aircraft](docs/drone-models.md) and [Animus Prime](evidence/animus-prime) for source dimensions, poses and remaining visual uncertainty.
 
-Run `npm run test:explore` for the map, home interiors and return path. Run `npm run test:district` against a production build. Set `CHROMIUM_PATH` for a system Chromium executable, `CAMPUS_CAPTURE_DIR` for review images and `CAMPUS_ALL_STOPS=1` for all 17 energy stations.
+Run `npm run test:region` after building to check pinch, wheel and destination taps. Repeat with `CAMPUS_MOTION=1` for the animated transitions. Run `npm run test:explore` for the map, home interiors and return path. Run `npm run test:district` against a production build. Set `CHROMIUM_PATH` for a system Chromium executable, `CAMPUS_CAPTURE_DIR` for review images and `CAMPUS_ALL_STOPS=1` for all 17 energy stations.
 
 ## Rebuild the Blender assets
 

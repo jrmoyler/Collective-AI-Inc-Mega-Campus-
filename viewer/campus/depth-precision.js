@@ -38,7 +38,10 @@ export function ranksResolve(rankA=0,rankB=0,gap=0){return rankA!==rankB&&rankSe
 export function createDepthRange(){
  let current=null;
  return (camera,orbitDistance)=>{
-  const next=nearPlaneFor(orbitDistance,camera.position.y);
+  // Raise the near plane above the town and campus to retain centimetre
+  // depth steps for the feeder, lane markings and roofs at the longest zoom.
+  const altitude=camera.position.y;
+  const next=Math.max(nearPlaneFor(orbitDistance,altitude),Math.max(0,altitude-1300)*.04);
   // A walkthrough can temporarily borrow this camera with a much closer
   // near plane. On return the cached orbit alone cannot validate the matrix.
   if(current!==null&&current===camera.near&&Math.abs(next-current)/current<.03)return false;

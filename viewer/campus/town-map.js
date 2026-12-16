@@ -139,7 +139,7 @@ function drawLots(ctx,scale,dwellings){
   }
 }
 
-export function bindTownMap({visit,getPower,getTarget}){
+export function bindTownMap({visit,getPower,getTarget,onCampus}){
   addTownInset(document.querySelector('#visitor-atlas figure'));
   const dialog=dialogShell(), canvas=el('town-map-canvas'), ctx=canvas.getContext('2d');
   const destinations=el('town-destinations');
@@ -301,7 +301,7 @@ export function bindTownMap({visit,getPower,getTarget}){
   }
   dialog.onclose=()=>{if(dialog.open)return;pointers.clear();observer.disconnect();cancelAnimationFrame(frame);frame=null;};
   el('town-map-close').onclick=()=>dialog.close();
-  el('town-map-campus').onclick=()=>{dialog.close();el('field-close').click();};
+  el('town-map-campus').onclick=()=>{dialog.close();onCampus();};
   for(const b of areaButtons)b.onclick=()=>fit(b.dataset.area);
   destinations.onchange=()=>{if(destinations.value)navigate(destinations.value);destinations.value='';};
   el('town-plus').onclick=()=>zoom(1.7);

@@ -4,7 +4,7 @@
 import * as T from 'three';
 import {setSurfaceOffset} from './geometry.js';
 
-const circle=[-327.1,337.7];
+export const circle=[-327.1,337.7];
 const streets=[
   // North and east edges of Rose Run
   [5.1,[[-649,7],[-600,4],[-521,-2],[-471,-4],[-380,-5],[-325,-6],[-295,-5],[-274,-3],[-251,0],[-225,5.5],[-190,14],[-125,31],[-88,42],[-67,51],[-48,62],[-16,89]]],
@@ -78,7 +78,7 @@ export const walkRoutes=walks.map(w=>w.points);
 // At bends the two surfaces intersected even with perfect depth precision.
 // Evaluate the paint and pavement scores on the road itself, with coverage
 // over a pixel footprint so narrow lines recede smoothly on approach.
-function streetFinish(shader){
+export function streetFinish(shader){
   shader.vertexShader='attribute vec4 lane; varying vec4 vLane;\n'+
     shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvLane=lane;');
   shader.fragmentShader=`

@@ -32,7 +32,7 @@ function drawIcon(canvas,kind){
  }
 }
 
-export function bindFieldViews({camera,controls,scene,infrastructure,landscape,fleets,reduced,invalidate,
+export function bindFieldViews({region,camera,controls,scene,infrastructure,landscape,fleets,reduced,invalidate,
   prepare,setView,announce,cycleSolar,getPhase,prepareGeometry}){
  const area=pondArea(landscape.root.getObjectByName('lake').geometry);
  const time=simulationClock(area,reduced),rain=gardenRain(scene);
@@ -40,7 +40,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
  const vehicle=()=>$('vehicle-class').value;
  const aircraft=()=>$('aircraft').value;
  function change(){last=-Infinity;invalidate();}
- const district=districtView({scene,camera,controls,infrastructure,getPhase,prepareGeometry,invalidate,onChange:change,reframe:()=>frame(true)});
+ const district=districtView({region,scene,camera,controls,infrastructure,getPhase,prepareGeometry,invalidate,onChange:change,reframe:()=>frame(true)});
  const card=$('field-panel'),tabs=$('field-tabs'),buttons=views.map($);
  const metrics=Array.from(card.querySelectorAll('dl div'));
  const metric=(index,name,value)=>{
@@ -94,21 +94,27 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   active=null;district.select(null);
   time.setPaused(reduced);
   setRain(0);rain(time.seconds,0);
-  camera.clearViewOffset();
+  region.cancel();
+  region.frame(0,0,was==='new-albany');
   infrastructure.setNetwork(prior.network);infrastructure.setEnergy(prior.energy);
   fleets.root.visible=prior.fleets;
   controls.minDistance=prior.minDistance;
   controls.enableDamping=prior.damping;
   if(restore){
-   camera.position.copy(prior.from);controls.target.copy(prior.aim);controls.update();
+   region.travel(prior.from.toArray(),prior.aim.toArray(),{instant:was!=='new-albany',regional:prior.view==='region'});
   }
   card.hidden=true;document.body.classList.remove('watching');
   for(const b of buttons)b.setAttribute('aria-pressed','false');
   setView(restore?prior.view:null);invalidate();
   if(restoreFocus)$(was).focus({preventScroll:true});
  }
- function start(kind){
-  if(active===kind){stop();return;}
+ function start(kind,destination){
+  if(active===kind){
+   if(destination)district.visit(destination.id,destination.point,destination);
+   else stop();
+   return;
+  }
+  region.cancel();
   if(!active){
    const damping=controls.enableDamping;
    controls.enableDamping=false;controls.update();
@@ -129,7 +135,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   $('field-water').hidden=kind!=='water';
   document.body.classList.add('watching');card.hidden=false;
   for(const b of buttons)b.setAttribute('aria-pressed',String(kind===b.id));
-  district.select(kind);refresh();frame(true);setView(kind);
+  district.select(kind,destination);refresh();frame(true);setView(kind);
   announce(kind==='new-albany'?'Explore New Albany':titles[kind]+' simulation');invalidate();
  }
  function frame(force=false){
@@ -144,7 +150,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   const view=camera.view;
   if(!force&&view?.enabled&&view.fullWidth===w&&view.fullHeight===h&&
    view.offsetX===w/2-x&&Math.abs(view.offsetY-(h/2-y))<14)return;
-  camera.setViewOffset(w,h,w/2-x,h/2-y,w,h);
+  region.frame(w/2-x,h/2-y,active==='new-albany');
   invalidate();
  }
  let previousWidth=innerWidth,previousHeight=innerHeight;
