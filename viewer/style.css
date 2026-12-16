@@ -402,3 +402,54 @@ body.watching :is(#scene-caption,#markers,#hint,#toolbar,#hover-label,#status) {
   #field-panel :is(p,dt,button:not(#field-close)) { font-size: 11px; padding-inline: 4px; }
   #field-panel :is(h2,dd) { font-size: 15px; }
 }
+
+/* Campus operations and neighborhood feeder */
+#field-tabs { max-width:calc(100vw - 14px); }
+#field-tabs button { white-space:nowrap; padding-inline:12px; }
+#field-panel .field-controls select {
+  flex:1 1 0; min-width:0; font-size:14px; background:#19283d;
+  color:#f4f7fb; padding:8px; border:1px solid #485878; border-radius:5px;
+}
+#power-controls button[aria-pressed=true] { border-color:var(--teal); color:var(--teal); background:#11363a; }
+#power-controls #power-island[aria-pressed=true] { color:#f4c773; border-color:#ba8548; background:#362820; }
+#power-ledger summary { cursor:pointer; font-size:13px; padding:10px 0 6px; color:#e2bb66; }
+#power-ledger p,#power-ledger table,#power-ledger button { font-size:12px; }
+#power-ledger p { line-height:1.45; color:#c2cddc; }
+#power-ledger table { width:100%; border-collapse:collapse; margin:10px 0; }
+#power-ledger th { text-align:left; font-weight:400; }
+#power-ledger td { text-align:right; font-family:var(--mono); }
+#power-ledger :is(td,th) { border-bottom:1px solid #354056; padding:6px 0; }
+#flow-meter { font-size:12px; line-height:1.3; color:#acc9da; margin-top:8px; }
+#flow-meter div { height:4px; background:#3e4a64; margin-bottom:7px; border-radius:2px; }
+#field-panel[data-district] { max-height:min(56dvh,calc(100dvh - 175px)); }
+#field-panel[data-district] dd { font-size:clamp(13px,3.8vw,17px); white-space:nowrap; }
+@media(min-width:900px) and (min-height:541px){
+  #field-panel[data-district] { width:354px; left:16px; transform:none; max-height:calc(100dvh - 164px); }
+}
+@media(max-width:760px){
+  #field-tabs { display:grid; width:min(98vw,450px); grid-template-columns:repeat(5,1fr) 1.52fr; }
+  #field-tabs button { gap:2px; min-width:0; flex-direction:column; padding:3px 0; font-size:clamp(10px,2.8vw,12px); min-height:46px; }
+  #field-tabs canvas { width:18px; height:18px; }
+  #power-ledger summary { padding:10px 0; }
+  #field-panel[data-district] #field-note { margin:4px 0; }
+  #field-panel[data-district] .field-controls { margin-top:3px; }
+  #field-panel[data-district] dl { margin:4px 0; padding:5px 0; }
+  #field-panel[data-district] dt { font-size:11px; }
+}
+@media(max-height:540px) and (orientation:landscape){
+  #field-tabs { max-width:51vw; display:flex; }
+  #field-tabs button { flex-direction:column; padding-inline:4px; font-size:10px; gap:1px; }
+  #field-tabs canvas { width:15px;height:15px; }
+  #field-panel[data-district] { max-height:calc(100dvh - 84px); }
+}
+/* Keep the canvas in the visual viewport even when the browser focuses a
+   scrolled control. Reserve the width of short actions for the place names. */
+#app { position:fixed; }
+#field-panel .field-controls select { margin:0; width:auto; }
+#field-panel .field-controls select + button { flex:0 0 auto; padding-inline:12px; }
+#field-panel[data-district] .field-heading { position:sticky; top:0; background:var(--panel); z-index:1; }
+@media(max-width:520px){
+  #field-panel .field-controls select + button { padding-inline:7px; }
+  #field-panel .field-controls select { font-size:13px; }
+  #field-panel[data-district] .field-heading h2 { font-size:16px; }
+}

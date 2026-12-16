@@ -1,5 +1,6 @@
 import {createSkyline} from './skyline.js';
 import {woodlandDetail} from './woodland.js';
+import {inEnergyYard} from './energy-sites.js';
 import {roadDefs} from './road-layout.js';
 // @ts-nocheck
 import * as T from 'three';
@@ -640,6 +641,7 @@ export function createLandscape(){
  const ovalRx=SITE.width*.52,ovalRz=SITE.depth*.52;
  // Clearance for a crown of radius r: facades, pond promenades, kerbs/footways.
  const clear=(x,z,r)=>{
+  if(inEnergyYard(x,z,r))return false;
   for(const f of FACILITIES)if(Math.abs(x-f.x)<f.w*.5+2+r*.7&&Math.abs(z-f.z)<f.d*.5+2+r*.7)return false;
   for(const [lakeIndex,[lx,lz,rx,rz]] of LAKES.entries()){
    const a=Math.atan2((z-lz)/rz,(x-lx)/rx),s=shoreRadius(lakeIndex,-a),m=4.4+r*.45;
@@ -940,13 +942,35 @@ export function createInfrastructure(){
    paths.push(line(net,'cyan',[a.toArray(),mid.toArray(),z.toArray()],.2));
   }
  }
- const plant=FACILITIES.find(f=>f.id===21);const energyPaths=[];
- for(const f of FACILITIES){
-  const pts=[[plant.x,1.15,plant.z],[278,1.15,280],[250,1.15,f.z+f.d/2+14],[f.x,1.15,f.z+f.d/2+14],[f.x,1.15,f.z+f.d/2]];
-  energyPaths.push(line(energy,'gold',pts,.3));
+ // E-101. District loop, individual taps and independent sources follow
+ // proposed corridors. These are illustrative surface traces, not trenches.
+ const energyPaths=[];
+ function trace(material,coords,key='load',y=.72,r=.23){
+  const path=new T.CurvePath();
+  for(let i=1;i<coords.length;i++){
+   const [ax,az]=coords[i-1],[bx,bz]=coords[i];
+   const a=new T.Vector3(ax,y,az),b=new T.Vector3(bx,y,bz);
+   if(a.distanceToSquared(b)<.001)continue;
+   line(energy,material,[a.toArray(),b.toArray()],r);
+   path.add(new T.LineCurve3(a,b));
+  }
+  if(path.curves.length){path.flowKey=key;energyPaths.push(path);}
  }
- for(let x=-422;x<-305;x+=14)for(let z=355;z<395;z+=11){b.box('solar',x,3.1,z,12,.42,8);b.box('stone',x,1.55,z,.42,3.1,.42);}
- for(let i=0;i<8;i++){b.box('white',360+i%4*8,2.8,373+Math.floor(i/4)*10,6,5.2,8);b.box('cyan',360+i%4*8,3.1,377+Math.floor(i/4)*10,4,.42,.12);}
+ const plant=[418,344], loop=[plant,[468,344],[468,-261],[348,-261],[348,-375],
+  [-414,-375],[-451,-338],[-451,252],[-303,270],[-303,400],[280,400],[280,270],[378,270],[378,344],plant];
+ trace('gold',loop,'load',.72,.36);
+ for(const f of FACILITIES){
+  if(f.id===21)continue;
+  const z=f.z+f.d/2+1;
+  let best=Infinity,tap;
+  for(let i=1;i<loop.length;i++){
+   const [ax,az]=loop[i-1],[bx,bz]=loop[i],dx=bx-ax,dz=bz-az;
+   const t=T.MathUtils.clamp(((f.x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1);
+   const x1=ax+t*dx,z1=az+t*dz,d=(x1-f.x)**2+(z1-z)**2;
+   if(d<best){best=d;tap=[x1,z1];}
+  }
+  trace('gold',[tap,[f.x,z]]);
+ }
  const turbines=[];
  for(let i=0;i<12;i++){
   const a=i/12*Math.PI*2;
@@ -971,43 +995,58 @@ export function createInfrastructure(){
   const hub=new T.Mesh(new T.CapsuleGeometry(.9,1.3,4,10),materials.white);hub.rotation.x=Math.PI/2;rotor.add(hub);
   root.add(rotor);turbines.push(rotor);
  }
- line(energy,'warm',[[108,1.1,-310],[-111,1.1,0],[-265,1.1,33]],.42);
- for(const [mat,pts] of [
-  ['gold',[[-360,1.1,380],[-290,1.1,406],[278,1.1,406],[418,1.1,344]]],
-  ['cyan',[[-377,1.1,-374],[460,1.1,-390],[478,1.1,340],[418,1.1,344]]],
-  ['gold',[[495,1.1,375],[450,1.1,375],[418,1.1,344]]],
-  ['leaf',[[195,1.1,365],[285,1.1,402],[418,1.1,344]]],
-  ['cyan',[[376,1.1,383],[330,1.1,383],[330,1.1,319],[418,1.1,344]]],
-  ['warm',[[330,1.1,319],[275,1.1,273],[250,1.1,28],[-111,1.1,39]]],
-  ['kinetic',[[0,1.1,380],[-40,1.1,380],[-40,1.1,390]]],
- ])energyPaths.push(line(energy,mat,pts,.38));
- for(let x=-35;x<30;x+=3)for(let z=381;z<393;z+=3)b.box((x+z)%3?'dark':'cyan',x,.26,z,2.7,.22,2.7);
- for(let i=0;i<6;i++)ring(b,'gold',330+i*3,.55,364,1.05,.16);
-
+ // E-102. Show heat recovery, ground exchange and nonpotable reuse as
+ // separate circuits. Kinetic strips serve local loads only.
+ for(const x of [391,433])trace('gold',[[x,267],[x,299],[412,299],[412,320],plant],'grid',1.1,.43);
+ trace('cyan',[[353,381],[376,381],[376,344],plant],'batteryMW');
+ trace('gold',[[-350,374],[-303,374]],'solar');
+ trace('gold',[[-432,193],[-451,193]],'solar');
+ trace('gold',[[185,272],[280,272]],'solar');
+ trace('gold',[[161,-364],[161,-375]],'backupMW');
+ trace('gold',[[115,382],[115,400]],'bio');
+ trace('gold',[[387,-123],[468,-123]]);
+ trace('gold',[[0,580],[0,400]],'windMW');
+ trace('warm',[[108,-310],[83,-359],[41,-359],[41,-272],[-260,-272],[-260,-201],[-218,-201],[-218,33],[-265,33]],'heat',1.14);
+ trace('warm',[[83,-359],[118,-359]],'heat',1.14);
+ trace('warm',[[432,334],[432,280],[213,280],[213,305]],'chp',1.14);
+ trace('warm',[[213,305],[160,305],[160,120],[-218,120],[-218,33]],'geothermal',1.14);
+ trace('cyan',[[412,362],[412,404],[115,404],[115,382],[116,360],[116,310]],'load',1.06);
  root.add(b.finish('mesh-spires-and-energy-sources'));
  const network=net.finish('wireless-mesh'),flows=energy.finish('energy-distribution');root.add(network,flows);
  const movers=[];
  for(const [curves,mat,count] of [[paths,materials.cyan,36],[energyPaths,materials.warm,56]]){
   const geo=new T.SphereGeometry(.95,8,6);const m=new T.InstancedMesh(geo,mat,count);root.add(m);
-  movers.push({m,curves,count,network:mat===materials.cyan});
+  m.name=mat===materials.cyan?'Network signals':'Energy route flow';
+  // Moving instances span the site. A bounding sphere computed from the
+  // first frame cannot account for sources enabled during later scenarios.
+  m.frustumCulled=false;
+  movers.push({m,curves,count});
  }
  const dummy=new T.Object3D();
+ let lastWindTime=0,angle=0;
  return {
   root,network,flows,
   setNetwork(v){network.visible=v;movers[0].m.visible=v;},
   setEnergy(v){flows.visible=v;movers[1].m.visible=v;},
-  update(t){
+  update(t,state={}){
    for(const a of movers){
+    if(!a.m.visible)continue;
+    let shown=0;
     for(let i=0;i<a.count;i++){
      const curve=a.curves[i%a.curves.length];
      if(!curve)continue;
-     const p=curve.getPoint((t*.06+i*.071)%1);
+     const flow=curve.flowKey ? (state[curve.flowKey]??1) : 1;
+     if(!flow)continue;
+     const u=(t*.06+i*.071)%1;
+     const p=curve.getPoint(flow<0?1-u:u);
      if(!p||!Number.isFinite(p.x))continue;
-     dummy.position.copy(p);dummy.updateMatrix();a.m.setMatrixAt(i,dummy.matrix);
+     dummy.position.copy(p);dummy.updateMatrix();a.m.setMatrixAt(shown++,dummy.matrix);
     }
-    a.m.instanceMatrix.needsUpdate=true;
+    a.m.count=shown;a.m.instanceMatrix.needsUpdate=true;
    }
-   turbines.forEach((r,i)=>r.rotation.z=t*(.4+i*.03));
+   angle+=Math.max(0,t-lastWindTime)*(state.wind??1);
+   lastWindTime=t;
+   turbines.forEach((r,i)=>r.rotation.z=angle*(.4+i*.03));
   },
  };
 }

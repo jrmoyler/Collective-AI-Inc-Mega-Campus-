@@ -20,9 +20,17 @@ Use **Android** (`/?view=android`), **Drone** (`/?view=drone`) or **Water** (`/?
 
 Run `npm run test:operations` after building to exercise the touch controls, handoffs, export, rain and orientation change in Chromium. For an hour of activity without a GPU, run `node scripts/campus-activity.mjs 3600 0`.
 
+## Solar homes and the proposed district connection
+
+- **New Albany** (`/?view=new-albany`) opens the four-home study. Select an individual home, Market Square, Rose Run, the library or the arts district. Orbit to inspect the facades and select **Recenter** to restore the shot. The [survey notes](docs/new-albany.md) describe the limits of the 2.65 km² sector. The [Terra Axis design review](docs/terra-axis.md) includes all four Blender renders.
+- **Energy** (`/?view=grid`) includes 17 equipment and facility views. Switch to clouds, add EV demand or interrupt the grid. Open **Energy balance** to compare demand cases and advance with **+15 min**. The [engineering source register and simulation assumptions](docs/energy-infrastructure.md) explain the model.
+- **Fleet** (`/?view=fleet`) follows the moving shuttle, freight truck or rover. **Drone** switches between cargo and survey flights. Review [road vehicles](evidence/road-fleet), [aircraft](docs/drone-models.md) and [Animus Prime](evidence/animus-prime) for source dimensions, poses and remaining visual uncertainty.
+
+Run `npm run test:district` against a production build. Set `CHROMIUM_PATH` for a system Chromium executable, `CAMPUS_CAPTURE_DIR` for review images and `CAMPUS_ALL_STOPS=1` for all 17 energy stations.
+
 ## Rebuild the Blender assets
 
-Blender 5.3.1 generated both live GLBs and the bentwood seating mesh used on all 74 floors. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
+Blender 5.3.1 generated the live GLBs and the bentwood seating mesh used on all 74 floors. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.
 
 ```sh
 BLENDER=blender-5.3.1

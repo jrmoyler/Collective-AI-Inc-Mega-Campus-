@@ -30,7 +30,12 @@ const dispatches = [
   dispatch(19, 10, 31.5, 20.12, -6, 38, 10, 21, 18),
 ];
 
-export function createDronePads() {
+// Convert the older cargo cradle dimensions into the native Sky Vector
+// coupler frame. Maintain the landing datum and roof clearances of all routes.
+export const SKY_COUPLER=1/3.6;
+export function createDronePads(scale=1) {
+  const origin=(SKIDS+DECK)*(1-scale);
+  const deckY=origin+DECK*scale;
   const batch = new Batch(), docks = [];
   for (const route of dispatches) {
     const {from,to} = route;
@@ -55,9 +60,15 @@ export function createDronePads() {
       docks.push({p,yaw,home,route});
       cylinder(batch,'steel',p.x,p.y+.006,p.z,1.43,.14,1.43,32);
       cylinder(batch,'dark',p.x,p.y+.093,p.z,1.3,.034,1.3,32);
+      if(scale!==1){
+        const top=origin+.11*scale;
+        cylinder(batch,'steel',p.x,(top+.11)/2,p.z,.47,top-.11,.72,24);
+        cylinder(batch,'dark',p.x,top-.036,p.z,.52,.072,.52,24);
+        ring(batch,'cyan',p.x,top-.076,p.z,.495,.012);
+      }
       const box = (mat,u,v,w,width,height,depth) => batch.box(mat,
-        p.x+u*forward.z+w*forward.x,p.y+v,p.z-u*forward.x+w*forward.z,
-        width,height,depth,yaw);
+        p.x+scale*(u*forward.z+w*forward.x),p.y+origin+scale*v,p.z+scale*(-u*forward.x+w*forward.z),
+        width*scale,height*scale,depth*scale,yaw);
       for (const side of [-1,1]) {
         box('dark',side*.745,.50,0,.40,.78,2.08);
         box('steel',side*.745,.925,0,.40,.07,2.08);
@@ -85,8 +96,8 @@ export function createDronePads() {
       const tray = WELL + (CONTACT-WELL) * (stroke(elapsed,.31,.68)-descent(elapsed));
       part.rotation.y = yaw;
       const place = (y,z,w,h,d) => {
-        part.position.set(0,y+DECK,z).applyQuaternion(part.quaternion).add(p);
-        part.scale.set(w,h,d);
+        part.position.set(0,y*scale+deckY,z*scale).applyQuaternion(part.quaternion).add(p);
+        part.scale.set(w*scale,h*scale,d*scale);
         part.updateMatrix();
         hardware.setMatrixAt(index++,part.matrix);
       };
@@ -178,6 +189,14 @@ function cargoRoute(route) {
     const service = serviceTime(route,t,!outbound);
     state.deliveries = Math.floor((clock+DWELL/2+leg)/period)
       - Math.floor((offset+DWELL/2+leg)/period);
+    // Integrate a smooth spin-down, a stationary handoff and spin-up.
+    // Absolute phase keeps rotors continuous on reverse seeks and long frames.
+    const spin = .6;
+    const dwell = Math.max(0,time-duration);
+    const down = clamp(dwell/spin), up = clamp((dwell-DWELL+spin)/spin);
+    state.rotorTime = Math.floor(clock/leg)*(duration+spin)+Math.min(time,duration)
+      + spin*(down-rampDistance(down)+rampDistance(up));
+    state.rotorSpeed = 1-smooth(down)+smooth(up);
     state.loaded = outbound ? service < DWELL/2 : service <= DWELL/2;
     state.railOpen = stroke(service,.69,.85)-stroke(service,1.4,1.65);
     state.cargoHeight = state.loaded ? (WELL-CONTACT)*descent(service) : 0;

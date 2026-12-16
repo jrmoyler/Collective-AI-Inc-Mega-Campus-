@@ -58,12 +58,25 @@ export const GARDENS=[
 
 // Project a stable three-quarter view. Look toward the walker's chest and
 // include both soles even on a tall screen with controls above and below.
-export function trackingShot(kind,subject,portrait){
+export function trackingShot(kind,subject,portrait,angle=0){
   const {position:[x,y,z],forward:[fx,,fz],roadSide}=subject;
+  if(kind==='drone'&&subject.model==='SkyVector'){
+    const back=portrait?3.45:2.13,side=portrait?1.18:1.22;
+    return {position:[x-fx*back+fz*side,y+(portrait?1.87:1.1),z-fz*back-fx*side],
+            target:[x,y-.10,z]};
+  }
   if(kind==='drone'){
     const back=portrait?12:6.2,side=portrait?4.2:2.8;
     return {position:[x-fx*back+fz*side,y+(portrait?6.9:3.8),z-fz*back-fx*side],
             target:[x+fx*.6,y-.15,z+fz*.6]};
+  }
+  const size={shuttle:[12,1.35],freight:[18,1.75],rover:[2.82,.33],survey:[subject.model?1.55:5.6,-.025],terra:[subject.model?1.55:5.6,-.025]}[kind];
+  if(size){
+    const [distance,height]=size,r=distance*(portrait?1.58:1);
+    const yaw=[.77,2.38,-1.14][angle],a=r*Math.cos(yaw),b=r*Math.sin(yaw);
+    const length=Math.hypot(fx,fz)||1;
+    return {position:[x+(a*fx-b*fz)/length,y+height+r*(angle===2?.56:.24),z+(a*fz+b*fx)/length],
+            target:[x,y+height,z]};
   }
   const [sx,,sz]=roadSide??[-fz,0,fx];
   const side=3.1,lead=portrait?4.2:5.2;

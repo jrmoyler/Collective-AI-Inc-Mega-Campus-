@@ -596,16 +596,18 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   cylinder(b,'concrete',w*.31,pad.top+.1,-d*.12,d*.17,.2,d*.17,48);ring(b,'white',w*.31,pad.top+.24,-d*.12,d*.13,.08);
   b.box('white',w*.31,pad.top+.23,-d*.12,d*.11,.06,.5);for(const a of [-1,1])b.box('white',w*.31+a*d*.052,pad.top+.23,-d*.12,.5,.06,d*.1);
   for(let i=0;i<8;i++){const a=i*Math.PI/4;b.box('cyan',w*.31+Math.cos(a)*d*.155,pad.top+.23,-d*.12+Math.sin(a)*d*.155,.4,.06,.4);}
-  // Prototype home village: five small dwellings with roof solar.
-  for(let i=0;i<5;i++){const x=-w*.44+i*w*.105;const home=wing(b,x,d*.34,w*.075,d*.19,4.2,1,{r:.6,skin:'dark'});solar(b,x,home.top+.35,d*.34,w*.06,d*.13);}
-  // Individual bronze returns, flat overhangs and front steps for each
-  // prototype. Leave the marked vehicle lane uncovered as in the drawing.
+  // The centre demonstration home is a self-contained fallback. Its
+  // envelope is swapped for Court after the Terra Axis GLB has loaded.
   for(let i=0;i<5;i++){
    const x=-w*.44+i*w*.105;
-   b.box('copper',x-w*.027,2.25,d*.436,w*.017,4.5,.64);
-   b.box('dark',x,4.07,d*.448,w*.08,.35,2.8);
-   b.box('warm',x,3.86,d*.46,w*.06,.06,.08);
-   b.box('stone',x,.13,d*.445,w*.055,.26,1.6);
+   const batch=i===2?new Batch():b;
+   const home=wing(batch,x,d*.34,w*.075,d*.19,4.2,1,{r:.6,skin:'dark'});
+   solar(batch,x,home.top+.35,d*.34,w*.06,d*.13);
+   batch.box('copper',x-w*.027,2.25,d*.436,w*.017,4.5,.64);
+   batch.box('dark',x,4.07,d*.448,w*.08,.35,2.8);
+   batch.box('warm',x,3.86,d*.46,w*.06,.06,.08);
+   batch.box('stone',x,.13,d*.445,w*.055,.26,1.6);
+   if(i===2)root.add(batch.finish('CF-17-court-placeholder'));
   }
   for(let i=0;i<3;i++){
    const x=w*(.205+i*.07);

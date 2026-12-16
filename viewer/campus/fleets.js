@@ -1,8 +1,11 @@
 // @ts-nocheck
 import * as T from 'three';
+import {blenderVehicle} from './vehicle-models.js';
 import {FACILITIES} from './data.js';
+import {serviceAndroid,serviceDocks} from './android-model.js';
 import {createKineticWalk} from './kinetic-walk.js';
-import {createDroneRoutes,createDronePads} from './drone-routes.js';
+import {blenderDrone,parkedSurveyors} from './drone-models.js';
+import {createDroneRoutes,createDronePads,SKY_COUPLER} from './drone-routes.js';
 import {setSurfaceOffset} from './geometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -238,6 +241,19 @@ function freightDefs(){
   return {defs:k.build(),wheels:[[W/2-.18,wr,af],[W/2-.18,wr,ar]],wr,tw:.3,L};
  });
 }
+function fallbackRover(){
+ const root=new T.Group();root.name='rover';
+ const k=new Kit();
+ k.box(M.trim,.49,.26,1.14,[0,.23,0],.04);
+ k.box(M.paint,.76,.1,1.18,[0,.35,0],.028);
+ k.box(M.cabPaint,.62,.2,.75,[0,.505,-.105],.018);
+ k.cyl(M.sensor,.09,.09,.21,[0,.51,.44]);
+ for(const mesh of meshesFrom(k.build(),'coachwork'))root.add(mesh);
+ root.userData.wheels=[];root.userData.wheelRadius=.143;
+ for(const side of [-1,1])for(const axle of [-.36,.36])
+  root.userData.wheels.push(wheel(root,side*.335,.143,axle,.143,.13));
+ return root;
+}
 function vehicle(freight){
  const spec=freight?freightDefs():shuttleDefs();
  const root=new T.Group();root.name=freight?'freight':'shuttle';
@@ -467,7 +483,18 @@ function androidParts(){
  });
 }
 function attach(parent,defs,name,tint){const list=Array.isArray(defs)?defs:[{geometry:defs,material:null}];for(const d of list){if(!d.geometry)continue;const m=new T.Mesh(d.geometry,d.material||tint.material);m.name=name;m.castShadow=true;m.receiveShadow=true;if(tint)m.userData.tint=tint.color;parent.add(m);}}
+function soleShadow(root,leg){
+ leg.shadow=new T.Mesh(cached('sole',()=>new T.PlaneGeometry(.34,.51).rotateX(-Math.PI/2)),M.blob);
+ leg.shadow.name='sole shadow';root.add(leg.shadow);
+}
 function humanoid(kind,style={}){
+ if(kind==='android'){
+  const operator=serviceAndroid(style.scene,style.carrying);
+  if(operator){
+   for(const leg of operator.rig.legs)soleShadow(operator.root,leg);
+   return operator;
+  }
+ }
  const root=new T.Group();root.name=kind;
  const android=kind==='android',P=android?androidParts():personParts(style);
  const tint=(material,color)=>android?null:{material,color:new T.Color(color)};
@@ -489,11 +516,7 @@ function humanoid(kind,style={}){
   const shin=new T.Group();shin.position.y=-BODY.thigh;thigh.add(shin);attach(shin,P.shin,'shin',pants);
   const foot=new T.Group();foot.position.y=-BODY.shin;shin.add(foot);attach(foot,android?P.foot:P.shoe,'foot',shoes);
   const leg={thigh,shin,foot,side};
-  if(android){
-   leg.shadow=new T.Mesh(cached('sole',()=>new T.PlaneGeometry(.34,.51).rotateX(-Math.PI/2)),M.blob);
-   leg.shadow.name='sole shadow';
-   root.add(leg.shadow);
-  }
+  if(android)soleShadow(root,leg);
   rig.legs.push(leg);
  }
  root.userData.rig=rig;return {root,rig};
@@ -577,8 +600,14 @@ function poseAndroid(a,t,s,yaw){
  }
  rig.torso.rotation.set(.056,.095*twist,-.026*sway);
  rig.headPivot.rotation.y=-.072*twist+.11*Math.sin(.52*t+a.seed);
- rig.head.rotation.x=-.045;
+ rig.head.rotation.x=rig.carrying ? .13 : -.045;
  for(const {arm,elbow,side} of rig.arms){
+  if(rig.carrying){
+   // Both palms remain on the carton as the torso counters the pelvis.
+   arm.rotation.set(-.18,0,0);
+   elbow.rotation.x=-.98;
+   continue;
+  }
   const swing=side*Math.cos(angle-.12);
   arm.rotation.set(.31*swing,0,side*(.12+.02*swing));
   elbow.rotation.x=-.31+.14*swing;
@@ -619,31 +648,40 @@ function distantModel(name){
   const k=new Kit();
   if(name==='freight'||name==='shuttle'){
    const freight=name==='freight';
+   // R-103 / R-104 dimensions also govern the distant shells.
+   const titanium=cached('distant titanium',()=>std({color:0x8794aa}));
    if(freight){
-    k.box(M.paint,2.45,2.4,5.45,[0,2.3,-1.44]);
-    k.box(M.cabPaint,2.38,2.52,2.8,[0,1.7,2.75]);
-    k.box(M.glass,2.4,.91,1.75,[0,2.07,3.31]);
+    k.box(titanium,2.5,2.44,7.1,[0,2.28,-1.45]);
+    k.box(titanium,2.48,2.96,2.78,[0,1.82,3.58]);
+    k.box(M.glass,2.49,1.04,1.61,[0,2.04,4.19]);
     k.box(M.trim,2.18,.52,5.5,[0,.82,-1.38]);
    }else{
-    k.box(M.paint,2.2,.97,5.6,[0,.73,0]);
-    k.box(M.glass,2.18,1.03,5.52,[0,1.73,0]);
-    k.box(M.paint,2.2,.19,5.48,[0,2.34,0]);
-    for(const z of [-1.18,1.18])k.box(M.trim,1.06,.15,1.26,[0,2.49,z]);
+    k.box(titanium,2.1,.83,6,[0,.58,0]);
+    k.box(M.glass,2.1,1.32,5.78,[0,1.62,0]);
+    k.box(titanium,1.93,.38,5.25,[0,2.44,0]);
+    k.box(M.trim,1.56,.07,2.3,[0,2.66,.24]);
    }
-   const spec=freight?freightDefs():shuttleDefs();
-   for(const [x,y,z] of spec.wheels)for(const side of [-1,1])
-    k.cyl(M.tire,spec.wr,spec.wr,spec.tw,[side*x,y,z],[0,0,Math.PI/2],8);
-   k.box(M.head,1.68,.08,.035,[0,1,spec.L/2]);
-   k.box(M.tail,1.68,.08,.035,[0,1,-spec.L/2]);
+   const radius=freight?.462:.395,x=freight?1.1:.93,z=freight?3:1.8,end=freight?5:3;
+   for(const axle of [-z,z])for(const side of [-1,1])
+    k.cyl(M.tire,radius,radius,.25,[side*x,radius,axle],[0,0,Math.PI/2],8);
+   k.box(M.head,1.68,.08,.035,[0,.54,end]);
+   k.box(M.tail,1.68,.08,.035,[0,.54,-end]);
   }else{
-   const cargo=name==='cargo-drone',span=cargo?1.25:.9,r=cargo?.62:.46;
-   k.box(M.droneShell,.76*span,.32*span,1.12*span,[0,0,0]);
-   k.box(M.carbon,.59*span,.19*span,.62*span,[0,-.21*span,.14]);
+   const sky=name==='SkyVector',cargo=name==='cargo-drone'||sky;
+   const survey=name==='TerraAxis'||name==='VectorHub';
+   const span=sky?1.165:cargo?1.25:survey?.23:.9,r=sky?.603:cargo?.62:survey?.123:.46;
+   const scale=survey?.26:1;
+   k.box(sky||name==='TerraAxis'?M.cabPaint:M.droneShell,sky?1.17:.76*span,sky?.72:.32*span,sky?1.58:1.12*span,[0,sky?-.09:0,0]);
+   if(sky)for(const sign of [-1,1]){
+    k.box(M.carbon,.1,.07,1.35,[sign*.62,-1.19,0]);
+    for(const end of [-1,1])k.box(M.alu,.06,.8,.06,[sign*.52,-.8,end*.39],0,[0,0,sign*.24]);
+   }
+   k.box(M.carbon,.59*span,.19*span,.62*span,[0,-.21*span,.14*scale]);
    for(const side of [-1,1]){
-    k.box(M.carbon,.105,.1,span*Math.sqrt(8),[0,0,0],0,[0,side*Math.PI/4,0]);
+    k.box(M.carbon,.105*scale,.1*scale,span*Math.sqrt(8),[0,0,0],0,[0,side*Math.PI/4,0]);
     for(const end of [-1,1]){
-     k.cyl(M.motor,.11,.12,.17,[side*span,.06,end*span],undefined,6);
-     k.box(M.carbon,r*2,.02,.072,[side*span,.15,end*span],0,[0,end*.78,0]);
+     k.cyl(M.motor,.11*scale,.12*scale,.17*scale,[side*span,.06*scale,end*span],undefined,6);
+     k.box(M.carbon,r*2,.02*scale,.072*scale,[side*span,.15*scale,end*span],0,[0,end*.78,0]);
     }
    }
   }
@@ -653,6 +691,7 @@ function distantModel(name){
    return geometry.setAttribute('color',colors);
   });
   const merged=mergeGeometries(parts);
+  if(name==='SkyVector')merged.scale(SKY_COUPLER,SKY_COUPLER,SKY_COUPLER);
   parts.forEach(g=>g.dispose());
   return merged;
  });
@@ -663,7 +702,7 @@ class Instancer{
   // The renderer can skip this entire hierarchy, including in shadow passes.
   agent.object.visible=false;
   if(agent.kind==='vehicle'||agent.kind==='drone'){
-   const geometry=distantModel(agent.object.name),key=geometry.uuid;
+   const geometry=distantModel(agent.object.userData.aircraft??agent.object.name),key=geometry.uuid;
    if(!this.groups.has(key))this.groups.set(key,{geometry,material:distantFinish,
     name:agent.object.name+' silhouette',sources:[],distant:true});
    this.groups.get(key).sources.push({mesh:agent.object,agent});
@@ -717,24 +756,37 @@ function walkHeight(road){
  return road.walkY??.12;
 }
 
-export function createFleets(roads){
+export function createFleets(roads,models={}){
  const root=new T.Group();root.name='autonomous-fleets';const agents=[];const instancer=new Instancer(root);
  const validRoads=(roads||[]).filter(r=>r.curve&&r.curve.getLength()>1);
- const counts={shuttles:0,freight:0,androids:0,drones:0,people:0};
+ const counts={shuttles:0,freight:0,rovers:0,androids:0,drones:0,people:0};
+ const roadTargets=new Map();
  const add=(object,agent)=>{object.userData.proxy=true;object.matrixAutoUpdate=true;root.add(object);const a={object,shown:true,cull:Infinity,detailRange:Infinity,...agent};agents.push(a);return a;};
 
  // Road vehicles: campus speed 7 m/s (25 km/h) for every class, so nothing overtakes through another.
  for(let i=0;i<38&&validRoads.length;i++){
-  const road=validRoads[i%validRoads.length],freight=i%5===0,object=vehicle(freight),lane=Math.min(road.width*.25,3);
+  const road=validRoads[i%validRoads.length],freight=i%5===0;
+  const key=freight?'freight':'shuttle';
+  const object=blenderVehicle(models.vehicles,key,M)??vehicle(freight),lane=Math.min(road.width*.25,3);
   const route=road.curve.closed?new Route(road.curve,{half:lane,reverse:i%2===1,dy:-.06}):new Route(road.curve,{half:lane,dy:-.06});
   counts[freight?'freight':'shuttles']++;
-  add(object,{kind:'vehicle',route,s0:(i/38)*route.total,speed:7,metersPerSecond:7});
+  const agent=add(object,{kind:'vehicle',route,s0:(i/38)*route.total,speed:7,metersPerSecond:7});
+  if(!roadTargets.has(key)||(!roadTargets.get(key).route.closed&&route.closed))roadTargets.set(key,agent);
+ }
+ // R-105 travels on the shoulder of the greenhouse corridor, away
+ // from the passenger lane. Keep its two-way loop within the road.
+ const corridor=validRoads[2]??validRoads[0];
+ if(corridor&&corridor.width>=11){
+  const route=new Route(corridor.curve,{center:corridor.width/2-1,half:.72,dy:-.06});
+  const rover=blenderVehicle(models.vehicles,'rover',M)??fallbackRover();
+  roadTargets.set('rover',add(rover,{kind:'rover',route,s0:route.L*.26,speed:1.1,cull:155}));
+  counts.rovers++;
  }
  // Animated tiles and foot placement share the same routes and clock.
  const walk=createKineticWalk(validRoads),androids=[];
  root.add(walk.root);
  for(let i=0;i<24&&validRoads.length;i++){
-  const road=validRoads[i%validRoads.length],a=humanoid('android');
+  const road=validRoads[i%validRoads.length],a=humanoid('android',{scene:models.android,carrying:i%3===0});
   // Very short roads can lack enough clear sidewalk for a tiled circuit.
   const index=i%Math.max(1,walk.routes.length);
   const lane=walk.routes[index];
@@ -746,6 +798,9 @@ export function createFleets(roads){
   androids.push(add(a.root,{kind:'humanoid',android:true,rig:a.rig,route,s0:offset,
    speed:1.2+(index*7%9)*.018,stride:1.2,seed:i*.13,cull:260}));
   counts.androids++;
+ }
+ for(const [object,x,yaw] of serviceDocks(models.android)){
+  add(object,{kind:'moored',standing:{x,y:.25,z:-123,yaw},cull:190});
  }
  let person=0;
  const personAgent=(route,s0,speed,extra={})=>{const style=styleFor(person++);const p=humanoid('pedestrian',style);const h=style.height/1.75;p.root.scale.set(h*style.build,h,h*(style.build*.5+.5));counts.people++;
@@ -767,9 +822,11 @@ export function createFleets(roads){
  }
  const flights=createDroneRoutes().map((route,flight)=>{
   counts.drones++;
-  return add(drone(flight%4===0),{kind:'drone',route,flight});
+  return add(blenderDrone(models.drones,flight,M)??drone(flight%4===0),{kind:'drone',route,flight});
  });
- const pads=createDronePads();
+ parkedSurveyors(models.drones,M,FACILITIES[8],add);
+ const coupler=flights[0].object.userData.aircraft==='SkyVector'?SKY_COUPLER:1;
+ const pads=createDronePads(coupler);
  root.add(pads);
  for(const a of agents)instancer.adopt(a);instancer.build();
 
@@ -789,10 +846,17 @@ export function createFleets(roads){
  const surveyAim=new T.Euler(),surveyOrientation=new T.Quaternion();
  function follow(kind,t){
   if(!Number.isFinite(t))return null;
-  const a=kind==='android'?androids[0]:kind==='drone'?flights[0]:null;
+  const a=kind==='android'?androids[0]:kind==='drone'||kind==='sky'?flights[0]:
+    kind==='survey'?flights[1]:kind==='terra'?flights[2]:roadTargets.get(kind==='vehicle'?'shuttle':kind);
   if(!a)return null;
-  a.route.sample(a.kind==='drone'?t:a.s0+a.speed*t,pos,dir);
+  const sample=a.route.sample(a.kind==='drone'?t:a.s0+a.speed*t,pos,dir);
   const target={position:pos.toArray(),forward:dir.toArray()};
+  if(a.kind==='drone'){
+   target.name=a.flight===0?'Sky Vector':a.flight===1?'Vector Hub':'Terra Axis';
+   target.phase=sample.phase;
+   target.speed=sample.speed;
+   target.model=a.object.userData.aircraft??null;
+  }
   if(a.route.across)target.roadSide=a.route.across.clone().negate().toArray();
   return target;
  }
@@ -804,10 +868,24 @@ export function createFleets(roads){
  function pose(a,t,s){
   const o=a.object;
   if(a.standing){const st=a.standing;o.position.set(st.x,st.y,st.z);o.rotation.set(0,st.yaw,0);
+   if(a.kind==='moored')return;
    const g=a.gesture?smooth(.55,.8,Math.sin(t*.37+a.seed*4)):0;poseHumanoid(a.rig,{walk:0,t,seed:a.seed,gesture:g});return;}
   o.position.copy(pos);
   const yaw=Math.atan2(dir.x,dir.z);
-  if(a.kind==='vehicle'){const curv=wrapAngle(a.route.yaw(s+3)-a.route.yaw(s-3))/6;const bodyRoll=T.MathUtils.clamp(curv*a.speed*.016,-.028,.028);o.rotation.set(0,yaw,bodyRoll);const roll=a.speed*t/o.userData.wheelRadius;for(const w of o.userData.wheels)w.rotation.x=roll;}
+  if(a.kind==='vehicle'||a.kind==='rover'){
+   const sample=a.kind==='rover'?.35:3;
+   const curv=wrapAngle(a.route.yaw(s+sample)-a.route.yaw(s-sample))/(2*sample);
+   o.rotation.set(0,yaw,T.MathUtils.clamp(curv*a.speed*.016,-.028,.028));
+   const roll=a.speed*t/o.userData.wheelRadius;
+   for(const wheel of o.userData.wheels){
+    if(o.userData.axles){
+     const {x,z}=wheel.position;
+     // The outside wheel takes a wider turn. Use the real axle spacing.
+     const steer=z>0?Math.atan2(2*z*curv,1-x*curv):0;
+     wheel.rotation.set(roll,(x<0?Math.PI:0)+steer,0,'YXZ');
+    }else wheel.rotation.x=roll;
+   }
+  }
   else if(a.kind==='humanoid'){
    o.rotation.set(0,yaw,0);
    if(a.android)poseAndroid(a,t,s,yaw);
@@ -819,8 +897,9 @@ export function createFleets(roads){
    const parcel=o.userData.parcel;
    if(parcel){
     parcel.userData.hidden=!loaded;
-    parcel.position.y=cargoHeight;
-    const spread=.325+.126*railOpen;
+    if(o.userData.packSurfaces)for(const m of o.userData.packSurfaces)m.userData.hidden=!loaded;
+    parcel.position.y=cargoHeight*coupler;
+    const spread=(.325+.126*railOpen)*coupler;
     o.userData.rails[0].position.z=-spread;
     o.userData.rails[1].position.z=spread;
    }
@@ -831,13 +910,16 @@ export function createFleets(roads){
     surveyAim.set(.20+.06*Math.cos(t*.42+a.flight),yaw+.28*Math.sin(t*.37+a.flight),0,'YXZ');
     gimbal.quaternion.multiply(surveyOrientation.setFromEuler(surveyAim));
    }
-   o.rotorBlades.forEach((blade,i)=>{blade.rotation.y=t*(58+i*3.7)*(i%2?1:-1);});
+   const {rotorTime=t,rotorSpeed=1}=o.userData.telemetry;
+   o.rotorBlades.forEach((blade,i)=>{blade.rotation.y=rotorTime*(58+i*3.7)*(i%2?1:-1);});
+   if(o.userData.blurs)for(const disc of o.userData.blurs)disc.userData.hidden=rotorSpeed<.46;
    o.userData.strobe.userData.hidden=((t+a.flight*.137)%1.2)>.08;
   }
  }
  function setDusk(dusk){
   const k=typeof dusk==='number'?Math.max(0,Math.min(1,dusk)):(dusk?1:0);
   M.head.emissiveIntensity=.65+2.15*k;
+  for(const mesh of instancer.meshes)if(mesh.material.name==='Ice')mesh.material.emissiveIntensity=1.25+M.head.emissiveIntensity;
   M.tail.emissiveIntensity=.55+1.85*k;
   M.amber.emissiveIntensity=.45+1.25*k;
   M.status.emissiveIntensity=.75+1.10*k;

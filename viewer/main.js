@@ -28,6 +28,7 @@ import {createSunShadowFitter,setShadowMapSize} from './campus/sun-shadows.js';
 import {getPostprocessingSamples,validatePostprocessingTargets,disablePostprocessingMSAA,validateRenderTargets} from './campus/postprocessing-capabilities.js';
 import {createLandscape,createInfrastructure} from './campus/landscape.js';
 import {createFleets} from './campus/fleets.js';
+import {beginFleetPreload} from './campus/fleet-models.js';
 import {createStreetFurniture} from './campus/street-furniture.js';
 import {setDuskMaterials,applyDepthConvention} from './campus/geometry.js';
 import {createDepthRange,skyDepthVertexShader} from './campus/depth-precision.js';
@@ -496,11 +497,13 @@ async function boot(){
  // Height-dependent aerial perspective replaces three's depth-only fog chunks
  // before any exterior material compiles (render-atmosphere.js).
  installAerialPerspective(T.ShaderChunk);
+ // Download the fleet in parallel with terrain and building construction.
+ const finishFleetPreload=beginFleetPreload();
  {const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');performanceReport.event('graphics-capabilities',{api:gl.getParameter(gl.VERSION),vendor:gl.getParameter(debug?debug.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE)});}
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();performanceReport.event('exterior-context-lost');performanceReport.pause('exterior-context-lost');flight?.pause();flyover=false;graphicsGeneration++;graphicsReady=false;planViewer.setTourAvailable(false);frameLoop?.stop();environmentTarget?.dispose();environmentTarget=null;if(scene)scene.environment=null;exit();message('Graphics paused · waiting for the browser to restore them');});
  scene=new T.Scene();scene.background=new T.Color(0x6a2848);scene.fog=new T.Fog(0xe88870,1700,4000);sky=createAtmosphere();scene.add(sky);camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.5,9000);camera.position.fromArray(aerialPosition());controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,10,70);controls.enableDamping=!reduced;
  if(coarse){controls.dampingFactor=.22;controls.zoomSpeed=1.65;controls.rotateSpeed=1.18;controls.panSpeed=1.3;}
- controls.maxPolarAngle=Math.PI/2-.02;controls.minDistance=8;controls.maxDistance=2300;controls.update();controls.addEventListener('start',()=>{field?.stop(false);xp.dismissWelcome?.();document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(null);});
+ controls.maxPolarAngle=Math.PI/2-.02;controls.minDistance=8;controls.maxDistance=2300;controls.update();controls.addEventListener('start',()=>{if(field?.exploring)return;field?.stop(false);xp.dismissWelcome?.();document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(null);});
  ambient=new T.AmbientLight(0xffead4,.28);scene.add(ambient);
  hemi=new T.HemisphereLight(0xffc090,0x3a2818,.85);scene.add(hemi);sun=new T.DirectionalLight(0xff9a48,2.4);sun.position.set(-400,180,-1200);{sun.castShadow=true;sun.shadow.mapSize.set(mobile?1024:2048,mobile?1024:2048);sun.shadow.camera.left=-700;sun.shadow.camera.right=700;sun.shadow.camera.top=700;sun.shadow.camera.bottom=-700;sun.shadow.camera.far=2400;sun.shadow.normalBias=.6;}scene.add(sun);rim=new T.DirectionalLight(0xb08cff,1.15);rim.position.set(420,180,380);scene.add(rim);
  prismFill=new T.PointLight(0xffc070,1800,220,2);prismFill.position.set(0,70,-315);scene.add(prismFill);
@@ -559,7 +562,7 @@ async function boot(){
   if(field.time.paused&&!exteriorDirty&&!performanceReport.active&&!acceptancePanel&&!pendingReadyEvent)return;
   const changed=exteriorDirty;
   exteriorDirty=false;
-  landscape?.update(clock,camera.position);infrastructure?.update(clock);fleets?.update(field.time.fleetSeconds,camera.position);field.after();
+  landscape?.update(clock,camera.position);infrastructure?.update(clock,field.power);fleets?.update(field.time.fleetSeconds,camera.position);field.after();
   streetFurniture?.userData.update(camera.position);for(const building of buildings)building.userData.updateDetails?.(camera.position);sky.position.copy(camera.position);sky.material.uniforms.time.value=clock;
   const orbitDistance=camera.position.distanceTo(controls.target);if(!legacyDepth)depthRange(camera,orbitDistance);
   if(renderQuality!==quality)applyRenderProfile();
@@ -620,7 +623,7 @@ async function boot(){
  }
  scene.add(createArrivalCourts(FACILITIES));
  infrastructure=createInfrastructure();scene.add(infrastructure.root);
- fleets=createFleets(landscape.roads);fleets.setDusk(solarPreset(solarMode).duskLevel);scene.add(fleets.root);
+ fleets=createFleets(landscape.roads,await finishFleetPreload());fleets.setDusk(solarPreset(solarMode).duskLevel);scene.add(fleets.root);
  new GLTFLoader().load(`${import.meta.env.BASE_URL}models/synergy-node.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();for(const [x,z] of SPIRES){const node=g.scene.clone(true);node.position.set(x+13,0,z);node.name='Blender physical synergy node';scene.add(node);}},undefined,e=>{console.warn('Synergy node detail unavailable',e);message('Some node detail failed to load; mesh towers remain available.');});
  new GLTFLoader().load(`${import.meta.env.BASE_URL}models/campus-street-furniture.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();streetFurniture=createStreetFurniture(g.scene);applyDepthConvention(streetFurniture,reversedDepth);streetFurniture.userData.update(camera.position);streetFurniture.userData.setDusk?.(solarPreset(solarMode).duskLevel>.5);scene.add(streetFurniture);},undefined,e=>console.warn('Street furniture detail unavailable',e));
  const ray=new T.Raycaster(),pointer=new T.Vector2();
@@ -635,6 +638,7 @@ async function boot(){
   if(!origin||origin[2]!==e.pointerId||Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>7)return;
   pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
   ray.setFromCamera(pointer,camera);
+  if(field?.exploring)return;
   const id=pickFacility(ray,buildings);
   if(id!=null)selectFromScene(id);
  });
@@ -646,6 +650,7 @@ async function boot(){
  });
  if($('#load-message'))$('#load-message').textContent='Preparing materials and lighting…';
  field=bindFieldViews({camera,controls,scene,infrastructure,landscape,fleets,reduced,cycleSolar,setView,
+  getPhase:()=>solarMode,prepareGeometry:g=>applyDepthConvention(g,reversedDepth),
   invalidate:invalidateExterior,announce:text=>xp.announce?.(text),
   prepare(){
    xp.tour?.stop();xp.dismissWelcome?.();flight?.pause();flight=null;flyover=false;

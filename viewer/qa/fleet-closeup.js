@@ -1,8 +1,9 @@
 // Dev-only QA harness (not imported by the app): close-range fleet renders.
-// Close-range inspection of fleet assets: ?subject=shuttle|freight|android|pedestrian|survey-drone|cargo-drone&t=12&d=9&h=2
+// Close-range inspection of fleet assets: ?subject=shuttle|freight|rover|android|pedestrian|survey-drone|cargo-drone&t=12&d=9&h=2
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createFleets} from '../campus/fleets.js';
+import {preloadFleetModels} from '../campus/fleet-models.js';
 const q=new URLSearchParams(location.search),subject=q.get('subject')||'shuttle',t=Number(q.get('t')||12),dist=Number(q.get('d')||9),h=Number(q.get('h')||2),az=Number(q.get('az')||.8),index=Number(q.get('i')||0);
 const renderer=new T.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;document.body.append(renderer.domElement);
 const scene=new T.Scene();scene.background=new T.Color(0xa9bfd2);const pmrem=new T.PMREMGenerator(renderer);scene.environment=pmrem.fromScene(new RoomEnvironment(),.04).texture;scene.environmentIntensity=.8;
@@ -11,7 +12,7 @@ const curve=new T.LineCurve3(new T.Vector3(0,.22,-600),new T.Vector3(0,.22,600))
 const asphalt=new T.Mesh(new T.PlaneGeometry(13.4,1200).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x2a3034,roughness:.95}));asphalt.position.y=.16;asphalt.receiveShadow=true;scene.add(asphalt);
 const walk=new T.Mesh(new T.PlaneGeometry(17.2,1200).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0xc9c0aa,roughness:.9}));walk.position.y=.12;walk.receiveShadow=true;scene.add(walk);
 const grass=new T.Mesh(new T.PlaneGeometry(3000,3000).rotateX(-Math.PI/2),new T.MeshStandardMaterial({color:0x4f7a3c,roughness:1}));grass.position.y=.04;grass.receiveShadow=true;scene.add(grass);
-const fleets=createFleets([{curve,width:12}]);scene.add(fleets.root);
+const fleets=createFleets([{curve,width:12}],await preloadFleetModels());scene.add(fleets.root);
 const camera=new T.PerspectiveCamera(Number(q.get('fov')||35),innerWidth/innerHeight,.05,5000);
 fleets.update(t);
 const target=fleets.root.children.filter(o=>o.name===subject)[index];

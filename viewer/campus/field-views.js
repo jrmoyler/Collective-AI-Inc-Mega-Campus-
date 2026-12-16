@@ -1,12 +1,13 @@
 import {secondsToTransfer} from './drone-routes.js';
 import {simulationClock,pondArea,GARDENS,trackingShot,scenarioRecord} from './campus-operations.js';
+import {districtView} from './district-view.js';
 import {gardenRain} from './garden-rain.js';
 
 const $=id=>document.getElementById(id);
-const views=['android','drone','water'];
+const views=['android','drone','water','fleet','grid','new-albany'];
 const fmt=new Intl.NumberFormat('en-US',{maximumFractionDigits:1});
 const num=value=>fmt.format(value);
-const titles={android:'Kinetic walkway',drone:'Cargo flight',water:'Water gardens'};
+const titles={android:'Kinetic walkway',drone:'Cargo flight',water:'Water gardens',fleet:'Autonomous fleet',grid:'Campus energy','new-albany':'New Albany'};
 
 function drawIcon(canvas,kind){
  const c=canvas.getContext('2d');if(!c)return;
@@ -18,6 +19,12 @@ function drawIcon(canvas,kind){
  }else if(kind==='drone'){
   for(const x of [5,19])for(const y of [5,19]){oval(x,y,3.6,3.6);line(x,y,12,12);}
   c.fillStyle='#d4a843';c.fillRect(9,9,6,6);
+ }else if(kind==='fleet'){
+  line(2,16,2,9,5,5,18,5,22,10,22,16,19,16);line(14,16,10,16);line(3,10,21,10);line(14,5,14,10);oval(7,16,2.5,2.5);oval(16.5,16,2.5,2.5);
+ }else if(kind==='grid'){
+  line(14,2,5,14,11,14,10,22,19,10,13,10,14,2);
+ }else if(kind==='new-albany'){
+  line(2,10,12,3,22,10);line(5,9,5,21,19,21,19,9);line(10,21,10,14,14,14,14,21);
  }else{
   for(const y of [6,12,18]){
    c.beginPath();c.moveTo(2,y);c.bezierCurveTo(9,y-8,13,y+8,22,y);c.stroke();
@@ -26,10 +33,14 @@ function drawIcon(canvas,kind){
 }
 
 export function bindFieldViews({camera,controls,scene,infrastructure,landscape,fleets,reduced,invalidate,
-  prepare,setView,announce,cycleSolar}){
+  prepare,setView,announce,cycleSolar,getPhase,prepareGeometry}){
  const area=pondArea(landscape.root.getObjectByName('lake').geometry);
  const time=simulationClock(area,reduced),rain=gardenRain(scene);
- let active=null,prior=null,garden=0,last=-Infinity;
+ let active=null,prior=null,garden=0,last=-Infinity,angle=0;
+ const vehicle=()=>$('vehicle-class').value;
+ const aircraft=()=>$('aircraft').value;
+ function change(){last=-Infinity;invalidate();}
+ const district=districtView({scene,camera,controls,infrastructure,getPhase,prepareGeometry,invalidate,onChange:change});
  const card=$('field-panel'),tabs=$('field-tabs'),buttons=views.map($);
  const metrics=Array.from(card.querySelectorAll('dl div'));
  const metric=(index,name,value)=>{
@@ -47,6 +58,18 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
    metric(1,'Recovered',num(d.joules)+' J');
    metric(2,'Power · 5 s',num(d.watts)+' W');
    note=d.joulesPerStep+' J per step across '+fleets.counts.androids+' androids · '+num(d.loadJoules)+' J used by lights and sensors · '+num(d.bufferJoules)+' J stored';
+  }else if(district.active){
+   note=district.readout(metric,d);
+  }else if(active==='fleet'){
+   const key=vehicle();
+   const [length,width,height]=({shuttle:[6,2.1,2.7],freight:[10,2.5,3.5],rover:[1.2,.8,.65]})[key];
+   metric(0,'Length',length+' m');metric(1,'Width',width+' m');metric(2,'Height',height+' m');
+   note=({shuttle:'Passenger shuttle · R-103 · Campus loop',freight:'Autonomous freight · R-104 · Logistics route',rover:'Agricultural rover · R-105 · Terra Axis'})[key];
+  }else if(active==='drone'&&aircraft()!=='drone'){
+   const craft=fleets.follow(aircraft(),time.fleetSeconds);
+   metric(0,'Aircraft',aircraft()==='survey'?'Hub':'Terra');
+   metric(1,'Speed',num(craft?.speed||0)+' m/s');metric(2,'Altitude',num(craft?.position[1]||0)+' m');
+   note=(aircraft()==='survey'?'Vector Hub':'Terra Axis')+' · '+(craft?.phase||'Survey flight');
   }else if(active==='drone'){
    metric(0,['Loading','Unloading'].includes(d.phase)?'At dock':'Next stop','CF-'+String(d.destination).padStart(2,'0'));
    metric(1,'Speed',num(d.speed)+' m/s');
@@ -66,7 +89,7 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
  function stop(restore=true){
   if(!active)return;
   const was=active,restoreFocus=card.contains(document.activeElement);
-  active=null;
+  active=null;district.select(null);
   time.setPaused(reduced);
   setRain(0);rain(time.seconds,0);
   camera.clearViewOffset();
@@ -96,12 +119,15 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   }
   else fleets.root.visible=prior.fleets;
   active=kind;last=-Infinity;
-  $('field-title').textContent=titles[kind];
+
+  card.scrollTop=0;
+  $('field-fleet').hidden=kind!=='fleet';
+  $('field-title').textContent=kind==='drone'&&aircraft()!=='drone'?'Survey flight':titles[kind];
   $('field-transfer').hidden=kind!=='drone';
   $('field-water').hidden=kind!=='water';
   document.body.classList.add('watching');card.hidden=false;
   for(const b of buttons)b.setAttribute('aria-pressed',String(kind===b.id));
-  frame();setView(kind);announce(titles[kind]+' simulation');invalidate();
+  district.select(kind);frame();setView(kind);announce(titles[kind]+' simulation');invalidate();
  }
  function frame(){
   // Use the open portion of the screen, including after rotating a phone.
@@ -113,14 +139,36 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
   camera.setViewOffset(w,h,w/2-x,h/2-y,w,h);
   invalidate();
  }
- const resize=new ResizeObserver(frame);
+ let previousWidth=innerWidth,previousHeight=innerHeight;
+ const resize=new ResizeObserver(()=>{
+  frame();
+  if(previousWidth!==innerWidth||previousHeight!==innerHeight){
+   previousWidth=innerWidth;previousHeight=innerHeight;
+   district.aim();
+  }
+ });
  resize.observe(card);resize.observe(tabs);
  function updateCamera(){
   if(!active)return;
-  const shot=active==='water'?GARDENS[garden]:trackingShot(active,fleets.follow(active,time.fleetSeconds),camera.aspect<.85);
+  if(district.active)return;
+  const subject=active==='fleet'?vehicle():active==='drone'?aircraft():active;
+  const target=active==='water'?null:fleets.follow(subject,time.fleetSeconds);
+  if(!target&&active!=='water')return;
+  const shot=active==='water'?GARDENS[garden]:trackingShot(subject,target,camera.aspect<.85,angle);
   camera.position.fromArray(shot.position);controls.target.fromArray(shot.target);
  }
- function snapshot(){return scenarioRecord(time,fleets.telemetry(),fleets.counts,landscape.fountainsEnabled);}
+ function snapshot(){
+  const record=scenarioRecord(time,fleets.telemetry(),fleets.counts,landscape.fountainsEnabled);
+  record.energy={scope:'Illustrative 15-minute scenario. Electrical MW, thermal MWth, home meters in kW.',...district.state};
+  record.community.proposal={place:'New Albany, Ohio',status:'Proposed test feeder only',...district.state.homes};
+  return record;
+ }
+ $('vehicle-class').onchange=change;
+ $('fleet-angle').onclick=()=>{angle=(angle+1)%3;change();};
+ $('aircraft').onchange=()=>{
+  $('field-handoff').hidden=aircraft()!=='drone';
+  $('field-title').textContent=aircraft()==='drone'?titles.drone:'Survey flight';change();
+ };
  function download(){
   const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download='campus-simulation.json';a.click();
@@ -153,8 +201,8 @@ export function bindFieldViews({camera,controls,scene,infrastructure,landscape,f
  $('field-light').onclick=()=>cycleSolar();
  $('field-save').onclick=download;
  return {
-  get active(){return active;},time,stop,snapshot,
-  before(dt){time.tick(dt,fleets.root.visible);updateCamera();},
+  get active(){return active;},get exploring(){return district.active;},get power(){return district.state;},time,stop,snapshot,
+  before(dt){time.tick(dt,fleets.root.visible);district.update(time.seconds);updateCamera();},
   after(){
    if(!active)return;
    rain(time.seconds,time.rain/15,GARDENS[garden]);
