@@ -1,4 +1,4 @@
-// Start downloading the characters alongside Babylon, only on first entry.
+// Share cached downloads between facility selection and the first interior visit.
 export async function loadInterior() {
   const [interior] = await Promise.all([
     import('./interior.js'),

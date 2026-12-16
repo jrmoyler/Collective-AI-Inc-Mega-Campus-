@@ -136,6 +136,12 @@ function select(id,level=0,{fromTour=false,sheet:openSheet=true,room=null}={}){
  message(graphicsReady?`${f.key} ${f.name} selected · exterior or interior tour available`:`${f.key} ${f.name} selected · schematic floor plans available`);
  statusTimer=setTimeout(()=>message(''),3500);
 }
+// Only a deliberate tap on the scene or a marker reframes the view. Directory
+// search and shared room links can enter the interior without an extra flight.
+function selectFromScene(id){
+ select(id);
+ if(coarse&&quickTravel&&graphicsReady)focus();
+}
 function aerialPosition(){
  const zoom=Math.min(1.6,Math.max(1,1.52/(innerWidth/innerHeight)));
  return [40,680*zoom,70+900*zoom];
@@ -595,7 +601,7 @@ async function boot(){
  for(let i=0;i<FACILITIES.length;i++){
   const f=FACILITIES[i];
   const group=createFacility(f,{deferDetails:true});applyDepthConvention(group,reversedDepth);group.userData.updateDetails=configureFacilityDetails(group,{onCreate:detail=>applyDepthConvention(detail,reversedDepth)});buildings.push(group);scene.add(group);
-  const el=document.createElement('button');el.className='marker';el.textContent=String(f.id).padStart(2,'0');el.setAttribute('aria-label',`${f.key} ${f.name}`);el.title=`${f.key} · ${f.name}`;el.onclick=()=>select(f.id);
+  const el=document.createElement('button');el.className='marker';el.textContent=String(f.id).padStart(2,'0');el.setAttribute('aria-label',`${f.key} ${f.name}`);el.title=`${f.key} · ${f.name}`;el.onclick=()=>selectFromScene(f.id);
   if(markerHost)markerHost.append(el);markers.push({el,f});
   if(i%5===4)await yieldFrame();
  }
@@ -617,7 +623,7 @@ async function boot(){
   pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
   ray.setFromCamera(pointer,camera);
   const id=pickFacility(ray,buildings);
-  if(id!=null)select(id);
+  if(id!=null)selectFromScene(id);
  });
  renderer.domElement.addEventListener('webglcontextrestored',async event=>{
   if(!renderer||renderer.domElement!==event.currentTarget)return;

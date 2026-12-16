@@ -21,7 +21,7 @@ async function exercise(webgl) {
     page.on('response',r=>{if(r.status()>=400)failures.push(r.url());});
     page.on('console',msg=>{if(webgl&&msg.type()==='error')failures.push(msg.text());});
     const el=selector=>page.locator(selector);
-    await page.goto(url+'/?welcome=1');
+    await page.goto(url+'/?welcome=1&debug');
     await el('#loading').waitFor({state:'hidden'});
     if(webgl) {
       await el('#welcome-dismiss').tap();
@@ -32,6 +32,15 @@ async function exercise(webgl) {
       }
       assert.equal(await el('#markers button').count(),35);
       assert.ok(await el('#app canvas').isVisible());
+      const distance=()=>page.evaluate(()=>{
+        const {camera,controls}=window.__campus;
+        return camera.position.distanceTo(controls.target);
+      });
+      const aerialDistance=await distance();
+      await el('#markers button[aria-label^="CF-01"]').tap();
+      assert.equal(new URL(page.url()).searchParams.get('facility'),'CF-01');
+      assert.ok(await distance()<aerialDistance,'one tap frames the selected building');
+      await el('#detail-close').click();
       await el('#tour').click();
       await el('[data-tour=next]').click();
       assert.equal(new URL(page.url()).searchParams.get('facility'),'CF-22');

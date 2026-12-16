@@ -10,9 +10,14 @@ The original sheets combine exterior views, exposed interiors and underground se
 
 ## Touch navigation
 
-The production viewer uses Quick travel by default on coarse pointers, including phones in landscape. In Systems, disable Quick travel to see the animated route. In a room, open Explore this floor to change the same preference. Enabling reduced motion keeps jumps immediate. To test the floor picker, search for Prism observation gallery, open it, select L1 and visit Arrival / client reception.
+The production viewer uses Quick travel by default on coarse pointers, including phones in landscape. Tap a building or its numbered marker to frame it immediately. In Systems, disable Quick travel to see the animated route. In a room, open Explore this floor to change the same preference. Enabling reduced motion keeps jumps immediate. To test the floor picker, search for Prism observation gallery, open it, select L1 and visit Arrival / client reception.
 
 The 74 floors contain 582 new two-person gallery benches. Another 1,117 fitted additions occupy 355 of the 444 rooms. The placement pass reserves routes, clearances and space for activities. All 444 destinations remain reachable in the engine checks.
+
+The following captures show the first floor of the Prism in the running WebGL viewer.
+
+![Prism ground-floor corridor](prism-corridor.jpg)
+![Prism reception lounge](prism-reception.jpg)
 
 ## Rendering measurements
 
