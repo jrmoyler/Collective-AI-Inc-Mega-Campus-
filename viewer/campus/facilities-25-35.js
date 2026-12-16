@@ -273,8 +273,8 @@ export function createFacility25to35(f,{deferDetails=false}={}){
  if(id===25){
   // Gaia: curved planted shoulders embracing a projecting living atrium drum with a
   // heavy graphite crown ring and planted rim; front graphite nameplate pier.
-  wing(b,-w*.316,0,w*.36,d*.93,h,2,{r:7,planted:true});
-  wing(b,w*.316,-d*.08,w*.36,d*.77,h*.87,2,{r:6,planted:true});
+  wing(b,-w*.316,0,w*.36,d*.93,h,2,{r:7,planted:true,fins:true});
+  wing(b,w*.316,-d*.08,w*.36,d*.77,h*.87,2,{r:6,planted:true,fins:true});
   wing(b,0,-d*.223,w*.27,d*.46,h*.91,2,{r:2.5,planted:true});
   const R=w*.145,H=h*1.13,dz=d*.245;
   drum(b,0,dz,R,H,4,{atrium:true,finCount:36});
@@ -294,12 +294,45 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   for(let i=0;i<5;i++){const a=i*Math.PI*2/5,x=Math.sin(a)*4,z=dz+Math.cos(a)*4;line(b,'trunk',[[0,h*.48,dz],[x*.6,h*.79,z],[x,h*.98,z]],.20);const crown=new T.SphereGeometry(3.3,12,8);b.add(crown,'leaf',x,h*1.035,z,1,1.1,1);crown.dispose();}
   for(const side of [-1,1]){solar(b,side*w*.315,h*(side<0?1:.87)+.62,-d*.12,w*.24,d*.2);desks(b,side*w*.3-5,.40,d*.25,4);}
   entrance(b,0,dz+R+.3,10,6);benches(b,17,.3,d*.39+3,4);
-  signPier(b,-w*.205,d*.485,w*.16,h*.54,2.4,'CF-25',{textY:.55});
+  // The living drum is embraced by two deep vertical frames that turn
+  // over the planted roof edge toward the centre of the crown.
+  for(const s of [-1,1]){
+   const shoulder=s<0?h:h*.87,x=s*(R+.75);
+   const z=s<0?d*.422:d*.312;
+   const pts=[[x,H-2,d*.425],[x-s*.55,H,d*.421],[x-s*2,H+1.9,d*.40],[s*8,H+2.15,d*.36]];
+   ribbon(b,graphite,pts,2.4,1.45);
+   const jambH=H-2-H*.5;
+   b.box(graphite,x,H*.5+jambH/2,d*.425,2.7,jambH,2.5);
+   for(const dx of [-1,1])b.box(amberTrim,x+dx*1.18,H*.5+jambH/2,d*.425+1.29,.08,jambH,.09);
+   // Corner piers and bronze sun shades at the laboratory ends.
+   for(let i=0;i<8;i++){
+    const pz=d*(-.365+i*.065);
+    b.box(graphite,s*w*.50,shoulder/2,pz,.86,shoulder,1.58);
+    b.box('copper',s*(w*.50+.5),shoulder/2,pz,.22,shoulder,.45);
+   }
+   const dz=s<0?d*.465:d*.305;
+   b.box(graphite,s*w*.315,shoulder-.36,dz+.22,w*.236,1.18,.65);
+   b.box(amberTrim,s*w*.315,shoulder-.9,dz+.57,w*.236,.08,.09);
+   for(const q of [.26,.36])roofTree(b,s*w*q,shoulder+.91,z-d*.08,2.35);
+  }
+  // Continuous terrace unites the circular gallery, name pier and portal.
+  const terraceY=H*.5;
+  plate(b,graphite,-w*.245,terraceY-.59,d*.428,w*.415,d*.185,.63,3);
+  b.box(amberTrim,-w*.245,terraceY-.26,d*.521,w*.35,.09,.1);
+  for(let i=0;i<7;i++){
+   const x=w*(-.4+i*.053);
+   planter(b,x,terraceY+.04,d*.492,4.65,2.45);
+  }
+  signPier(b,-w*.205,d*.485,w*.16,terraceY-.57,2.4,'CF-25',{textY:.55});
   // Recessed garden portal, with a deep bronze reveal facing the pool.
   for(const [z,r] of [[.47,5.35],[.485,5.14],[.50,4.93]]){
    ring(b,'copper',-w*.36,5.44,d*z,r,.26,0);
   }
   ring(b,amberTrim,-w*.36,5.44,d*.505,4.72,.075,0);
+  // Repeated reveals are tied together by a cylindrical bronze soffit.
+  const reveal=new T.CylinderGeometry(5.03,5.29,d*.03,40,1,true);
+  reveal.rotateX(Math.PI/2);b.add(reveal,'copper',-w*.36,5.44,d*.485);reveal.dispose();
+  for(const side of [-1,1])b.box(graphite,-w*.36+side*5.7,terraceY*.48,d*.479,.62,terraceY*.96,1.5);
   // Reflecting channel along the front-left walk (reference water edge).
   plate(b,'stone',-w*.33,.23,d*.56,w*.26,3.2,.22,.5);plate(b,'water',-w*.33,.47,d*.56,w*.26-.5,2.7,.04,.4);
  }else if(id===26){
@@ -391,7 +424,51 @@ export function createFacility25to35(f,{deferDetails=false}={}){
   b.signAnchor={text:'CF-28',width:d*.41,height:d*.41*.1875,position:[-w*.465-1.64,h*.79,-d*.14],yaw:-Math.PI/2};
   b.box(graphite,w*.475,(h+4)/2,d*.12,2.4,h+4,3.2);b.box(amberTrim,w*.475,(h+4)/2,d*.12+1.65,.14,h+3,.08);
   tanks(b,w*.04,.40,d*.21,4);solar(b,w*.25,h+.43,-d*.22,w*.3,d*.3);solar(b,-w*.2,h+.43,-d*.25,w*.3,d*.28);
-  for(let i=0;i<4;i++){const z=d*.46+i*2.2,y=(3-i)*.45+.25;plate(b,'stone',-w*.12,y,z,w*.3,2.4,.25,.4);plate(b,'water',-w*.12,y+.27,z,w*.28,2.25,.04,.3);b.box('water',-w*.12,y-.1,z+1.14,w*.28,.6,.04);}
+  // The test deck carries the treatment equipment and visible water
+  // channels. The glass observation edge overlooks the planted cascade.
+  const testY=h*.56+.4;
+  tanks(b,w*.125,testY,d*.25,5);
+  const poolX=-w*.007;
+  plate(b,fieldStone,poolX,testY,d*.30,w*.15,d*.167,.82,2.7);
+  plate(b,'water',poolX,testY+.83,d*.30,w*.134,d*.15,.06,2.5);
+  for(let k=0;k<3;k++){
+   const x=poolX-2+k*2;
+   b.box('steel',x,testY+1.18,d*.30,.12,2.36,.12);
+   b.box('steel',x,testY+2.34,d*.325,.12,.14,d*.05);
+   cylinder(b,'water',x,testY+1.61,d*.35,.08,1.46,.06,8);
+  }
+  for(let j=0;j<3;j++){
+   const x=w*(.142+j*.10);
+   plate(b,fieldStone,x,testY,d*.35,4.8,5.2,.62,.5);
+   plate(b,'water',x,testY+.64,d*.35,4.4,4.8,.06,.34);
+   line(b,'steel',[[x,testY+.84,d*.345],[x,testY+2,d*.31],[x,testY+2,d*.258]],.13);
+  }
+  rail(b,w*.16,testY,d*.30,w*.50,d*.224);
+  // The water spill is narrower than the wing. A second fall starts at
+  // the garden edge, behind low stone weirs that descend toward the pool.
+  const fallsX=-w*.331,fallsZ=d*.433,fallsY=h*.36+.4;
+  const basinW=w*.15;
+  b.box(fieldStone,fallsX,fallsY/2,fallsZ,basinW,fallsY,1.05);
+  b.box('water',fallsX,fallsY*.5+.29,fallsZ+.62,basinW-.8,fallsY-.56,.15);
+  for(let i=0;i<=12;i++){
+   const x=fallsX+(i/12-.5)*(basinW-.88);
+   b.box(i%3?'water':'glazing',x,fallsY*.5+.29,fallsZ+.76,.14,fallsY-.57,.17);
+  }
+  b.box(fieldStone,fallsX,fallsY+.08,fallsZ,basinW+.3,.18,1.6);
+  plate(b,fieldStone,fallsX,.23,d*.48,basinW+1.1,5.2,.32,.62);
+  plate(b,'water',fallsX,.56,d*.48,basinW+.63,4.8,.05,.5);
+  for(const side of [-1,1]){
+   const x=fallsX+side*basinW*.49;
+   line(b,fieldStone,[[x,fallsY,fallsZ+.34],[x,fallsY*.6,fallsZ+1.3],[x,.58,fallsZ+2.8]],.43);
+   planter(b,x,.23,d*.537,2.2,1.9);
+  }
+  for(let i=0;i<4;i++){
+   const z=d*.452+i*1.65,y=(3-i)*.45+.25;
+   plate(b,fieldStone,-w*.09,.16,z,w*.287,1.7,y+.09,.22);
+   plate(b,'water',-w*.09,y+.27,z,w*.26,1.64,.04,.18);
+   b.box('water',-w*.09,y+.07,z+.84,w*.26,.48,.04);
+   for(const s of [-1,1])b.box(fieldStone,-w*.09+s*w*.137,y+.31,z,.47,.28,1.7);
+  }
   entrance(b,w*.26,d*.44,8,5);
  }else if(id===29){
   // Living Provision: cylindrical glazed corner with warm fins, rooftop growing house,

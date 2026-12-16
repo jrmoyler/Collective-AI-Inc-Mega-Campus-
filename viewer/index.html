@@ -2,6 +2,19 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="description" content="Explore the 220-acre, 35-facility Collective AI Living Campus in interactive 3D — exterior architecture, connected energy and mesh systems, visitor atlas circuits, and 74 walkable interior floor programs."><meta name="theme-color" content="#050a18"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23050a18%22/%3E%3Cpath d=%22M16 6 27 25H5z%22 fill=%22none%22 stroke=%22%23d4a843%22 stroke-width=%222.4%22/%3E%3C/svg%3E"><title>Collective AI — The Living Campus</title><link rel="stylesheet" href="./style.css"></head>
 <body>
 <main id="app" aria-label="Interactive 3D campus"></main>
+<nav id="field-tabs" aria-label="Follow campus activity" hidden>
+  <button id="android" aria-controls="field-panel" aria-pressed="false"><canvas width="72" height="72" aria-hidden="true"></canvas>Android</button>
+  <button id="drone" aria-controls="field-panel" aria-pressed="false"><canvas width="72" height="72" aria-hidden="true"></canvas>Drone</button>
+  <button id="water" aria-controls="field-panel" aria-pressed="false"><canvas width="72" height="72" aria-hidden="true"></canvas>Water</button>
+</nav>
+<aside id="field-panel" aria-labelledby="field-title" hidden>
+  <div class="field-heading"><h2 id="field-title"></h2><span>Simulation <b id="field-clock"></b></span><button id="field-close" aria-label="Return to campus">×</button></div>
+  <dl><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div><div><dt></dt><dd></dd></div></dl>
+  <p id="field-note"></p>
+  <div class="field-controls" id="field-transfer" hidden><button id="field-handoff">Jump to next handoff</button></div>
+  <div class="field-controls" id="field-water" hidden><button id="field-garden">Next pond</button><button id="field-rain">Start rain</button><button id="field-fountains">Jets off</button></div>
+  <div class="field-controls"><button id="field-pause">Pause</button><button id="field-step">+5 s</button><button id="field-light">Lighting</button><button id="field-save" title="Download simulated activity as JSON">Export log</button></div>
+</aside>
 <div id="loading" role="status"><span class="eyebrow">COLLECTIVE AI INC</span><h1>The Living Campus</h1><p id="load-message">Preparing the living campus…</p><div class="loading-line"></div></div>
 <header><a class="brand" href="./"><span class="mark" aria-hidden="true"></span><span>COLLECTIVE AI<small>THE LIVING CAMPUS</small></span></a><div class="head-stats"><span><b>220</b> acres</span><span><b>35</b> facilities</span><span><b>6</b> districts</span></div><button id="retry-graphics" hidden>Retry 3D</button><button id="atlas-open" aria-haspopup="dialog">Visitor atlas</button><button id="directory-toggle" aria-expanded="false" aria-controls="directory">Facility directory</button></header>
 <aside id="directory" hidden aria-labelledby="directory-title"><div class="panel-heading"><span class="eyebrow">CAMPUS WAYFINDING</span><button id="directory-close" aria-label="Close directory">×</button></div><h2 id="directory-title">Facility directory</h2><label class="sr-only" for="search">Search facilities and floor programs</label><input id="search" type="search" placeholder="Name, room or facility number"><label class="sr-only" for="district">District</label><select id="district"></select><div class="directory-summary"><span id="directory-count" role="status"></span><button id="reset-search" hidden>Clear filters</button></div><div id="facility-list"></div><p class="source-note">Full expansion vision · proposed campus</p></aside>

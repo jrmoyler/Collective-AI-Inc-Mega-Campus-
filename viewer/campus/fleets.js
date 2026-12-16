@@ -1,6 +1,8 @@
 // @ts-nocheck
 import * as T from 'three';
-import {SPIRES,FACILITIES} from './data.js';
+import {FACILITIES} from './data.js';
+import {createKineticWalk} from './kinetic-walk.js';
+import {createDroneRoutes,createDronePads} from './drone-routes.js';
 import {setSurfaceOffset} from './geometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -285,10 +287,11 @@ function droneBodyDefs(cargo){
    for(const side of [-1,1]){
     for(const end of [-1,1]){
      k.box(M.alu,.045,.69,.045,[side*.495,-.67,end*.385]);
-     k.box(M.alu,.15,.082,.12,[side*.46,-1.025,end*.36],.016);
+     k.box(M.alu,.059,.082,.12,[side*.507,-1.025,end*.36],.016);
     }
-    k.box(M.carbon,1.02,.05,.065,[0,-1.048,side*.325]);
-    k.box(M.alu,.065,.05,.80,[side*.48,-1.048,0]);
+    // Struts tie the landing skids and cradle back to the airframe.
+    k.box(M.carbon,1.17,.055,.078,[0,-.16,side*.375],.012);
+    k.box(M.alu,.055,.05,.99,[side*.507,-1.048,0]);
    }
   }else{
    for(const side of [-1,1])
@@ -301,7 +304,7 @@ function droneBodyDefs(cargo){
   }
   if(cargo){
    k.box(M.kraft,.95,.62,.75,[0,-.72,0],.03);
-   for(const sx of [-1,1]){k.box(M.alu,.04,.5,.05,[sx*.5,-.45,0]);k.box(M.alu,.12,.04,.5,[sx*.46,-.7,0]);}
+   for(const sx of [-1,1]){k.box(M.alu,.04,.5,.05,[sx*.5,-.45,0]);k.box(M.alu,.042,.04,.5,[sx*.5,-.7,0]);}
    k.box(M.alu,.9,.04,.08,[0,-.2,0]);
   }
   return k.build();
@@ -326,8 +329,21 @@ function surveyGimbal(){
 }
 function drone(cargo=false){
  const root=new T.Group();root.name=cargo?'cargo-drone':'survey-drone';root.rotation.order='YXZ';
- for(const m of meshesFrom(droneBodyDefs(cargo),'airframe'))root.add(m);
- if(!cargo){
+ for(const m of meshesFrom(droneBodyDefs(cargo),'airframe')){
+  if(m.material===M.kraft){m.name='parcel';root.userData.parcel=m;}
+  root.add(m);
+ }
+ if(cargo){
+  const rail=cached('parcel rail',()=>new T.BoxGeometry(1.02,.05,.065));
+  root.userData.rails=[-1,1].map(side=>{
+   const bar=new T.Mesh(rail,M.carbon);
+   bar.name='sliding cradle rail';
+   bar.position.set(0,-1.056,side*.325);
+   bar.castShadow=true;
+   root.add(bar);
+   return bar;
+  });
+ }else{
   const gimbal=surveyGimbal();
   root.add(gimbal);
   root.userData.gimbal=gimbal;
@@ -390,7 +406,11 @@ function androidParts(){
      for(let vent=0;vent<4;vent++)
       k.box(M.androidJoint,.08,.011,.038,[side*.072,.24+vent*.029,-.148],0,[-.29,0,side*.10]);
     }
-    k.box(M.status,.046,.012,.008,[0,.415,.089]);}),
+    k.box(M.status,.046,.012,.008,[0,.415,.089]);
+    k.box(M.status,.108,.012,.009,[0,.407,-.162]);
+    for(const side of [-1,1])
+     k.cyl(M.gold,.039,.039,.012,[side*.248,.44,0],[0,0,Math.PI/2],20);
+   }),
    neck:part(k=>{k.cyl(M.androidJoint,.042,.05,.12,[0,.05,0],undefined,14);}),
    head:part(k=>{
     k.sphere(M.androidShell,.112,[0,0,0],[.9,1.08,1],24);
@@ -468,23 +488,29 @@ function humanoid(kind,style={}){
   const thigh=new T.Group();thigh.position.set(side*BODY.hipHalf,0,0);body.add(thigh);attach(thigh,P.thigh,'thigh',pants);
   const shin=new T.Group();shin.position.y=-BODY.thigh;thigh.add(shin);attach(shin,P.shin,'shin',pants);
   const foot=new T.Group();foot.position.y=-BODY.shin;shin.add(foot);attach(foot,android?P.foot:P.shoe,'foot',shoes);
-  rig.legs.push({thigh,shin,foot,side});
+  const leg={thigh,shin,foot,side};
+  if(android){
+   leg.shadow=new T.Mesh(cached('sole',()=>new T.PlaneGeometry(.34,.51).rotateX(-Math.PI/2)),M.blob);
+   leg.shadow.name='sole shadow';
+   root.add(leg.shadow);
+  }
+  rig.legs.push(leg);
  }
  root.userData.rig=rig;return {root,rig};
 }
-// Gait from distance walked, so feet do not skate. Joint curves follow
+// Pedestrian gait. Joint curves follow
 // clinical gait data over one cycle c (heel strike at 0, toe-off near 0.6):
 // hip flexion is sinusoidal, the knee shows loading response and a ~60 degree
 // swing peak, the ankle rolls heel-flat-toe, and pelvis height is solved each
 // frame so the lowest ankle rests on the path (natural bob, no floating).
 const bump=(c,mu,sigma)=>{const d=Math.min(Math.abs(c-mu),Math.abs(c-mu+1),Math.abs(c-mu-1))/sigma;return Math.exp(-d*d);};
-function poseHumanoid(rig,{phase=0,walk=1,t=0,seed=0,gesture=0,android=false}){
+function poseHumanoid(rig,{phase=0,walk=1,t=0,seed=0,gesture=0}){
  const idleShift=Math.sin(t*.31+seed*5.1),cycle=phase/(Math.PI*2);
  let low=0;
  for(const leg of rig.legs){
   const c=((cycle+(leg.side===1?0:.5))%1+1)%1;
   const θw=.08+.34*Math.cos(c*Math.PI*2);
-  const κw=.04+.26*bump(c,.14,.1)+(android?.86:1.0)*bump(c,.72,.155);
+  const κw=.04+.26*bump(c,.14,.1)+bump(c,.72,.155);
   const αw=-.12*bump(c,0,.06)+.36*bump(c,.6,.065)-.06*bump(c,.83,.08);
   const bent=(leg.side===1?1:-1)*idleShift>0?Math.abs(idleShift):0;
   const θs=.02+.03*bent,κs=.03+.2*bent,αs=.04*bent;
@@ -498,10 +524,64 @@ function poseHumanoid(rig,{phase=0,walk=1,t=0,seed=0,gesture=0,android=false}){
  rig.torso.rotation.x=.045*walk+.012*Math.sin(t*1.7+seed)*(1-walk);
  rig.headPivot.rotation.y=-.04*cL*walk+Math.sin(t*.23+seed*3.3)*(walk?.12:.32);rig.head.rotation.x=-.04*walk;
  for(const {arm,elbow,wrist,side} of rig.arms){
-  const c=cycle+(side===1?0:.5),swing=(android?.22:.3)*Math.cos(c*Math.PI*2);
+  const c=cycle+(side===1?0:.5),swing=.3*Math.cos(c*Math.PI*2);
   const g=side===1?gesture:0;
   arm.rotation.x=swing*walk+(.03+.02*Math.sin(t*.5+seed))*(1-walk)-.35*g;arm.rotation.z=side*(.07+.03*(1-walk));
   elbow.rotation.x=-(.2+.3*Math.max(0,-Math.cos(c*Math.PI*2)))*walk-(.16+1.05*g)*(1-walk);wrist.rotation.x=-.1*g;
+ }
+}
+
+// Each half-stride begins with a contact. During stance the ankle stays at
+// a fixed *world* point on the tile, even as the chassis rounds a bend.
+// During swing the foot advances along the lane with zero end velocities.
+const ankle=new T.Vector3(),facing=new T.Vector3(),soleOrientation=new T.Quaternion();
+function poseAndroid(a,t,s,yaw){
+ const {rig,route,stride,object}=a;
+ const {thigh:A,shin:B,hipHalf}=BODY;
+ const phase=s/stride,angle=phase*2*Math.PI;
+ const sway=Math.sin(angle),twist=Math.cos(angle);
+ rig.body.position.set(.024*sway,.879+.053*sway*sway,0);
+ for(const leg of rig.legs){
+  const cycle=T.MathUtils.euclideanModulo(phase+(leg.side===1?0:.5),1);
+  const swing=Math.max(0,2*cycle-1);
+  const lift=Math.sin(Math.PI*swing)**2;
+  const distance=s+stride*(.25-cycle+smooth(0,1,swing));
+  route.sample(distance,ankle,facing);
+  const compression=route.sink?.(distance,t,leg.side)??0;
+  const x=ankle.x+leg.side*hipHalf*facing.z-object.position.x;
+  const z=ankle.z-leg.side*hipHalf*facing.x-object.position.z;
+  const footX=x*Math.cos(yaw)-z*Math.sin(yaw);
+  const footZ=x*Math.sin(yaw)+z*Math.cos(yaw);
+  const floor=ankle.y-object.position.y-compression;
+  const footYaw=Math.atan2(facing.x,facing.z)-yaw;
+  leg.shadow.position.set(footX+.05*Math.sin(footYaw),floor+.003,footZ+.05*Math.cos(footYaw));
+  leg.shadow.rotation.y=footYaw;
+  leg.dx=footX-leg.side*hipHalf-rig.body.position.x;
+  leg.dz=footZ;
+  leg.y=floor+.0865+.104*lift; // underside of the rubber sole is at y=-.0865
+  leg.pitch=lift*(.13+.31*Math.cos(Math.PI*swing));
+  leg.yaw=footYaw;
+  // Keep both targets reachable on tight turns. Leave a little knee flex.
+  const maxDrop=Math.sqrt(Math.max(0,(A+B-.004)**2-leg.dx**2-leg.dz**2));
+  rig.body.position.y=Math.min(rig.body.position.y,leg.y+maxDrop);
+ }
+ for(const leg of rig.legs){
+  const down=rig.body.position.y-leg.y;
+  const radial=Math.hypot(down,leg.dx);
+  const knee=Math.acos(T.MathUtils.clamp((radial**2+leg.dz**2-A*A-B*B)/(2*A*B),-1,1));
+  const hip=Math.atan2(-leg.dz,radial)-Math.atan2(B*Math.sin(knee),A+B*Math.cos(knee));
+  leg.thigh.rotation.set(hip,0,Math.atan2(leg.dx,down),'ZXY');
+  leg.shin.rotation.x=knee;
+  soleOrientation.setFromEuler(tmpE.set(leg.pitch,leg.yaw,0,'YXZ'));
+  leg.foot.quaternion.copy(leg.thigh.quaternion).multiply(leg.shin.quaternion).invert().multiply(soleOrientation);
+ }
+ rig.torso.rotation.set(.056,.095*twist,-.026*sway);
+ rig.headPivot.rotation.y=-.072*twist+.11*Math.sin(.52*t+a.seed);
+ rig.head.rotation.x=-.045;
+ for(const {arm,elbow,side} of rig.arms){
+  const swing=side*Math.cos(angle-.12);
+  arm.rotation.set(.31*swing,0,side*(.12+.02*swing));
+  elbow.rotation.x=-.31+.14*swing;
  }
 }
 
@@ -530,9 +610,65 @@ class Route{
 const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 
 // ---------------------------------------------------------------- instancing
+// At a distance the wheel spokes alone used to cost more triangles than
+// every visible walker. Preserve each vehicle's position and silhouette
+// with one vertex-coloured batch per class, including the cargo drone.
+const distantFinish=std({name:'distant fleet',vertexColors:true,roughness:.57});
+function distantModel(name){
+ return cached('distant-'+name,()=>{
+  const k=new Kit();
+  if(name==='freight'||name==='shuttle'){
+   const freight=name==='freight';
+   if(freight){
+    k.box(M.paint,2.45,2.4,5.45,[0,2.3,-1.44]);
+    k.box(M.cabPaint,2.38,2.52,2.8,[0,1.7,2.75]);
+    k.box(M.glass,2.4,.91,1.75,[0,2.07,3.31]);
+    k.box(M.trim,2.18,.52,5.5,[0,.82,-1.38]);
+   }else{
+    k.box(M.paint,2.2,.97,5.6,[0,.73,0]);
+    k.box(M.glass,2.18,1.03,5.52,[0,1.73,0]);
+    k.box(M.paint,2.2,.19,5.48,[0,2.34,0]);
+    for(const z of [-1.18,1.18])k.box(M.trim,1.06,.15,1.26,[0,2.49,z]);
+   }
+   const spec=freight?freightDefs():shuttleDefs();
+   for(const [x,y,z] of spec.wheels)for(const side of [-1,1])
+    k.cyl(M.tire,spec.wr,spec.wr,spec.tw,[side*x,y,z],[0,0,Math.PI/2],8);
+   k.box(M.head,1.68,.08,.035,[0,1,spec.L/2]);
+   k.box(M.tail,1.68,.08,.035,[0,1,-spec.L/2]);
+  }else{
+   const cargo=name==='cargo-drone',span=cargo?1.25:.9,r=cargo?.62:.46;
+   k.box(M.droneShell,.76*span,.32*span,1.12*span,[0,0,0]);
+   k.box(M.carbon,.59*span,.19*span,.62*span,[0,-.21*span,.14]);
+   for(const side of [-1,1]){
+    k.box(M.carbon,.105,.1,span*Math.sqrt(8),[0,0,0],0,[0,side*Math.PI/4,0]);
+    for(const end of [-1,1]){
+     k.cyl(M.motor,.11,.12,.17,[side*span,.06,end*span],undefined,6);
+     k.box(M.carbon,r*2,.02,.072,[side*span,.15,end*span],0,[0,end*.78,0]);
+    }
+   }
+  }
+  const parts=k.build().map(({geometry,material})=>{
+   const colors=new T.BufferAttribute(new Float32Array(geometry.attributes.position.count*3),3);
+   for(let i=0;i<colors.count;i++)colors.setXYZ(i,material.color.r,material.color.g,material.color.b);
+   return geometry.setAttribute('color',colors);
+  });
+  const merged=mergeGeometries(parts);
+  parts.forEach(g=>g.dispose());
+  return merged;
+ });
+}
 class Instancer{
  constructor(root){this.root=root;this.groups=new Map();this.meshes=[];}
  adopt(agent){
+  // The renderer can skip this entire hierarchy, including in shadow passes.
+  agent.object.visible=false;
+  if(agent.kind==='vehicle'||agent.kind==='drone'){
+   const geometry=distantModel(agent.object.name),key=geometry.uuid;
+   if(!this.groups.has(key))this.groups.set(key,{geometry,material:distantFinish,
+    name:agent.object.name+' silhouette',sources:[],distant:true});
+   this.groups.get(key).sources.push({mesh:agent.object,agent});
+   agent.detailRange=agent.kind==='vehicle'?180:135;
+  }
   agent.object.traverse(mesh=>{
    if(!mesh.isMesh)return;const key=mesh.geometry.uuid+'|'+mesh.material.uuid;
    if(!this.groups.has(key))this.groups.set(key,{geometry:mesh.geometry,material:mesh.material,name:mesh.name,sources:[],tinted:false});
@@ -551,8 +687,15 @@ class Instancer{
  sync(){
   for(const g of this.groups.values()){
    const {mesh}=g;let n=0;
-   for(const s of g.sources){if(!s.agent.shown||s.mesh.userData.hidden)continue;mesh.setMatrixAt(n,s.mesh.matrixWorld);if(g.tinted)mesh.setColorAt(n,s.mesh.userData.tint);n++;}
-   mesh.count=n;mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,n*16);mesh.instanceMatrix.needsUpdate=true;
+   for(const s of g.sources){
+    if(!s.agent.shown||s.mesh.userData.hidden||!!g.distant!==s.agent.distant)continue;
+    mesh.setMatrixAt(n,s.mesh.matrixWorld);
+    if(g.tinted)mesh.setColorAt(n,s.mesh.userData.tint);
+    n++;
+   }
+   mesh.count=n;
+   if(!n)continue;
+   mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,n*16);mesh.instanceMatrix.needsUpdate=true;
    if(g.tinted){mesh.instanceColor.clearUpdateRanges();mesh.instanceColor.addUpdateRange(0,n*3);mesh.instanceColor.needsUpdate=true;}
   }
  }
@@ -570,30 +713,45 @@ function styleFor(i){
  return {height:1.6+((i*37)%31)/100,build:.93+((i*13)%15)/100,skin:pick(SKIN,5),hairColor:pick(HAIR,3),hair:hairStyles[(i*5+1)%hairStyles.length],shirt:pick(SHIRT,7),pants:pick(PANTS,5),shoes:pick(SHOES,3),shortSleeve:i%3===0,bag:i%4===1?[0x1c1f24,0x3b4a3a,0x7a3b2a,0x2e4a6b][(i>>2)%4]:null};
 }
 
+function walkHeight(road){
+ return road.walkY??.12;
+}
+
 export function createFleets(roads){
  const root=new T.Group();root.name='autonomous-fleets';const agents=[];const instancer=new Instancer(root);
  const validRoads=(roads||[]).filter(r=>r.curve&&r.curve.getLength()>1);
  const counts={shuttles:0,freight:0,androids:0,drones:0,people:0};
- const add=(object,agent)=>{object.userData.proxy=true;object.matrixAutoUpdate=true;root.add(object);const a={object,shown:true,cull:Infinity,...agent};agents.push(a);return a;};
+ const add=(object,agent)=>{object.userData.proxy=true;object.matrixAutoUpdate=true;root.add(object);const a={object,shown:true,cull:Infinity,detailRange:Infinity,...agent};agents.push(a);return a;};
 
  // Road vehicles: campus speed 7 m/s (25 km/h) for every class, so nothing overtakes through another.
  for(let i=0;i<38&&validRoads.length;i++){
   const road=validRoads[i%validRoads.length],freight=i%5===0,object=vehicle(freight),lane=Math.min(road.width*.25,3);
   const route=road.curve.closed?new Route(road.curve,{half:lane,reverse:i%2===1,dy:-.06}):new Route(road.curve,{half:lane,dy:-.06});
   counts[freight?'freight':'shuttles']++;
-  add(object,{kind:'vehicle',route,s0:(i/38)*route.total,speed:7,metersPerSecond:7,cull:1600});
+  add(object,{kind:'vehicle',route,s0:(i/38)*route.total,speed:7,metersPerSecond:7});
  }
- // Androids walk the left-hand sidewalk, pedestrians the right-hand one.
+ // Animated tiles and foot placement share the same routes and clock.
+ const walk=createKineticWalk(validRoads),androids=[];
+ root.add(walk.root);
  for(let i=0;i<24&&validRoads.length;i++){
-  const road=validRoads[i%validRoads.length],a=humanoid('android');counts.androids++;
-  const route=new Route(road.curve,{center:-(road.width/2+1.55),half:.42,dy:-.1,reverse:i%2===1});
-  add(a.root,{kind:'humanoid',android:true,rig:a.rig,route,s0:((i*.37)%1)*route.total,speed:1.25,stride:1.3,seed:i*.13,cull:260});
+  const road=validRoads[i%validRoads.length],a=humanoid('android');
+  // Very short roads can lack enough clear sidewalk for a tiled circuit.
+  const index=i%Math.max(1,walk.routes.length);
+  const lane=walk.routes[index];
+  const route=lane??new Route(road.curve,{center:-(road.width/2+2.15),half:.48,dy:walkHeight(road)-.22});
+  const copies=lane?Math.ceil((24-index)/walk.routes.length):24;
+  // Stagger the circuits so feet land throughout the second.
+  const shift=(index*13%23)/23;
+  const offset=lane?lane.length/2+shift+Math.floor(i/walk.routes.length)*route.total/copies:((i*.37)%1)*route.total;
+  androids.push(add(a.root,{kind:'humanoid',android:true,rig:a.rig,route,s0:offset,
+   speed:1.2+(index*7%9)*.018,stride:1.2,seed:i*.13,cull:260}));
+  counts.androids++;
  }
  let person=0;
  const personAgent=(route,s0,speed,extra={})=>{const style=styleFor(person++);const p=humanoid('pedestrian',style);const h=style.height/1.75;p.root.scale.set(h*style.build,h,h*(style.build*.5+.5));counts.people++;
   return add(p.root,{kind:'humanoid',rig:p.rig,route,s0,speed,stride:1.33*h,seed:person*.71,cull:240,...extra});};
  validRoads.forEach((road,r)=>{
-  const route=new Route(road.curve,{center:road.width/2+1.65,half:.4,dy:-.1});
+  const route=new Route(road.curve,{center:road.width/2+2.15,half:.4,dy:walkHeight(road)-.22});
   for(let j=0;j<6;j++)personAgent(route,((j+r*.37)/6)*route.total,1.15+((r*6+j)*7%9)*.05);
  });
  for(const f of FACILITIES){
@@ -607,13 +765,12 @@ export function createFleets(roads){
    personAgent(null,0,0,{standing:{x:px,y,z:pz,yaw},gesture:j===0&&group>1});
   }
  }
- // Drones: closed survey and delivery loops between the synergy spires.
- for(let i=0;i<16;i++){
-  const points=SPIRES.filter((_,j)=>j%2===i%2).map(([x,z])=>new T.Vector3(x,52+(i%3)*7,z));
-  const curve=new T.CatmullRomCurve3(points,true),object=drone(i%4===0);counts.drones++;
-  const route=new Route(curve,{});
-  add(object,{kind:'drone',route,s0:(i/16)*route.total,speed:14,flight:i});
- }
+ const flights=createDroneRoutes().map((route,flight)=>{
+  counts.drones++;
+  return add(drone(flight%4===0),{kind:'drone',route,flight});
+ });
+ const pads=createDronePads();
+ root.add(pads);
  for(const a of agents)instancer.adopt(a);instancer.build();
 
  // Proxies are posed explicitly in update(); skip them in the scene-wide
@@ -630,20 +787,43 @@ export function createFleets(roads){
 
  const pos=new T.Vector3(),dir=new T.Vector3(),lastEye=new T.Vector3(Infinity,0,0);let lastT=NaN,lastKnown=false;
  const surveyAim=new T.Euler(),surveyOrientation=new T.Quaternion();
- function pose(a,t){
+ function follow(kind,t){
+  if(!Number.isFinite(t))return null;
+  const a=kind==='android'?androids[0]:kind==='drone'?flights[0]:null;
+  if(!a)return null;
+  a.route.sample(a.kind==='drone'?t:a.s0+a.speed*t,pos,dir);
+  const target={position:pos.toArray(),forward:dir.toArray()};
+  if(a.route.across)target.roadSide=a.route.across.clone().negate().toArray();
+  return target;
+ }
+ function telemetry(){
+  const hero=flights[0].object.userData.telemetry??flights[0].route.sample(0,pos,dir);
+  const deliveries=flights.reduce((sum,a)=>sum+(a.object.userData.telemetry?.deliveries??0),0);
+  return {...walk.telemetry(),...hero,deliveries};
+ }
+ function pose(a,t,s){
   const o=a.object;
   if(a.standing){const st=a.standing;o.position.set(st.x,st.y,st.z);o.rotation.set(0,st.yaw,0);
    const g=a.gesture?smooth(.55,.8,Math.sin(t*.37+a.seed*4)):0;poseHumanoid(a.rig,{walk:0,t,seed:a.seed,gesture:g});return;}
-  const travelled=a.speed*t,s=a.s0+travelled;
-  a.route.sample(s,pos,dir);o.position.copy(pos);
+  o.position.copy(pos);
   const yaw=Math.atan2(dir.x,dir.z);
-  if(a.kind==='vehicle'){const curv=wrapAngle(a.route.yaw(s+3)-a.route.yaw(s-3))/6;const bodyRoll=T.MathUtils.clamp(curv*a.speed*.016,-.028,.028);o.rotation.set(0,yaw,bodyRoll);const roll=travelled/o.userData.wheelRadius;for(const w of o.userData.wheels)w.rotation.x=roll;}
-  else if(a.kind==='humanoid'){o.rotation.set(0,yaw,0);poseHumanoid(a.rig,{phase:s/a.stride*Math.PI*2,walk:1,t,seed:a.seed,android:a.android});}
+  if(a.kind==='vehicle'){const curv=wrapAngle(a.route.yaw(s+3)-a.route.yaw(s-3))/6;const bodyRoll=T.MathUtils.clamp(curv*a.speed*.016,-.028,.028);o.rotation.set(0,yaw,bodyRoll);const roll=a.speed*t/o.userData.wheelRadius;for(const w of o.userData.wheels)w.rotation.x=roll;}
+  else if(a.kind==='humanoid'){
+   o.rotation.set(0,yaw,0);
+   if(a.android)poseAndroid(a,t,s,yaw);
+   else poseHumanoid(a.rig,{phase:s/a.stride*Math.PI*2,t,seed:a.seed});
+  }
   else{
-   // Coordinated turn: bank from yaw rate (tan φ = v·ω/g), nose-down cruise pitch.
-   const δ=6,ω=wrapAngle(a.route.yaw(s+δ)-a.route.yaw(s-δ))/(2*δ)*a.speed;
-   const bank=T.MathUtils.clamp(Math.atan(a.speed*ω/9.81),-.42,.42);
-   o.position.y+=Math.sin(t*.9+a.flight)*.35;o.rotation.set(.07+Math.sin(t*.6+a.flight)*.012,yaw,-bank);
+   const {pitch,bank,loaded,cargoHeight,railOpen}=o.userData.telemetry;
+   o.rotation.set(pitch,yaw,-bank);
+   const parcel=o.userData.parcel;
+   if(parcel){
+    parcel.userData.hidden=!loaded;
+    parcel.position.y=cargoHeight;
+    const spread=.325+.126*railOpen;
+    o.userData.rails[0].position.z=-spread;
+    o.userData.rails[1].position.z=spread;
+   }
    if(o.userData.gimbal){
     // Invert body attitude before applying the camera's inspection sweep.
     const gimbal=o.userData.gimbal;
@@ -667,18 +847,31 @@ export function createFleets(roads){
   M.contact.opacity=.78-.26*k;
   M.blob.opacity=.55-.18*k;
  }
- return {root,counts,instanced:instancer.meshes,setDusk,update(t,cameraPosition){
+ return {root,counts,instanced:instancer.meshes,setDusk,follow,telemetry,update(t,cameraPosition){
   if(!Number.isFinite(t))return;
   if(cameraPosition){eye.copy(cameraPosition);eyeKnown=true;}
   // Reduced motion freezes the clock: re-pose only when the view moves enough to change LOD.
   if(t===lastT&&eyeKnown===lastKnown&&eye.distanceToSquared(lastEye)<16)return;
   lastT=t;lastKnown=eyeKnown;lastEye.copy(eye);
   root.userData.posed=true;
+  pads.update(t);
+  walk.update(t,androids,eyeKnown?eye:null);
   for(const a of agents){
    const o=a.object;
-   if(a.cull<Infinity&&eyeKnown){const p=a.standing||o.position;if(!a.standing&&a.route){a.route.sample(a.s0+a.speed*t,pos,dir);}const q=a.standing?p:pos;a.shown=(q.x-eye.x)**2+(q.y-eye.y)**2+(q.z-eye.z)**2<a.cull*a.cull;}
-   if(!a.shown&&eyeKnown)continue;
-   pose(a,t);o.updateMatrix();o.matrixWorld.copy(o.matrix);for(const c of o.children)c.updateMatrixWorld(true);
+   const s=a.kind==='drone'?t:a.s0+a.speed*t;
+   if(a.kind==='drone'){
+    // The flight sampler reuses its result. Keep the rendered frame intact
+    // if the camera samples a different time via follow().
+    o.userData.telemetry=Object.assign(o.userData.telemetry??{},a.route.sample(t,pos,dir));
+   }else if(!a.standing)a.route.sample(s,pos,dir);
+   const q=a.standing||pos;
+   const distance2=eyeKnown?eye.distanceToSquared(q):0;
+   a.shown=distance2<a.cull*a.cull;
+   if(!a.shown)continue;
+   a.distant=distance2>a.detailRange*a.detailRange;
+   pose(a,t,s);
+   o.updateMatrix();o.matrixWorld.copy(o.matrix);
+   if(!a.distant)for(const c of o.children)c.updateMatrixWorld(true);
   }
   instancer.sync();
  }};

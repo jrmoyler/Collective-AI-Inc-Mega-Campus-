@@ -33,7 +33,7 @@ function crownGeometry(species){
   for(let i=0;i<n;i++)indices.push(prev[i],peak,prev[(i+1)%n]);
  }
  const trunk=species==='conifer'?.34:species==='column'?.29:.56;
- whorl(0,0,-.035,trunk,[[.052,.03,.64],[.028,trunk-.04,.78]],3,new T.Color(0x604b39));
+ whorl(0,0,-.035,trunk,[[.026,.03,.64],[.014,trunk-.04,.78]],3,new T.Color(0x85684e));
  const color=new T.Color({oak:0x476830,lime:0x608139,cherry:0xe899b4,column:0x456535,conifer:0x335843}[species]);
  const r=CROWN_RATIO[species];
  if(species==='conifer'){

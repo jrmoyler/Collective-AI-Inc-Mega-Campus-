@@ -6,6 +6,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {botanicalMaterial,barkMaterial,speciesTemplates,CROWN_RATIO} from './botanical.js';
 import {Batch,materials,cylinder,ring,line,seeded,kineticRoadMaterial,setSurfaceOffset} from './geometry.js';
+import {createWaterReflections} from './water-reflections.js';
 import {addWaterfrontOverlook} from './waterfront.js';
 import {createStreetscape} from './world-streetscape.js';
 import {planGroundcover,createGroundcover} from './world-groundcover.js';
@@ -78,7 +79,7 @@ function groundMaterial(site,{stripes=0}={}){
   float gMeso=lsFbm(gp*.021);
   float gMicro=lsNoise(gp*.6);
   vec4 gSite=texture2D(uSite,(gp-uSiteMin)/uSiteSize);
-  vec3 gLush=vec3(.064,.112,.028),gDark=vec3(.034,.066,.018),gDry=vec3(.128,.126,.052);
+  vec3 gLush=vec3(.086,.158,.034),gDark=vec3(.044,.094,.022),gDry=vec3(.128,.126,.052);
   float gFar=smoothstep(350.0,1400.0,length(vViewPosition));
   vec3 gCol=mix(gDark,gLush,.35+.65*mix(smoothstep(.25,.75,gMeso),.6,gFar*.7));
   gCol=mix(gCol,gDry,smoothstep(.5,.82,gMacro)*(.4-.35*gSite.g)*(1.0-gFar*.5));
@@ -90,12 +91,17 @@ function groundMaterial(site,{stripes=0}={}){
   gCol=mix(gCol,heath,meadow*.87);
   gCol*=.88+.24*gMicro;
   // Leaf litter and shade beneath canopies ground the trees.
-  gCol=mix(gCol,vec3(.036,.038,.018),gSite.r*.62);
+  gCol=mix(gCol,vec3(.061,.062,.023),gSite.r*.46);
   float gStripe=smoothstep(-.2,.2,sin((gp.x*.9+gp.y*.44)*.26));
   gCol*=1.0+uStripes*(gStripe-.5)*.09*(1.0-gSite.r);
   float gDist=length(vViewPosition);
   float gDetail=texture2D(uGrass,gp/1.7).r*.6+texture2D(uGrass,gp/.53+.37).r*.4;
-  gCol*=mix(1.0,.62+.76*gDetail,1.0-smoothstep(18.0,140.0,gDist));
+  float gNear=1.0-smoothstep(18.0,110.0,gDist);
+  // Patches of finer and coarser turf keep colour variation at grazing
+  // angles where mipmapping removes the outlines of individual blades.
+  float gPatch=lsNoise(gp*3.3)*.6+lsNoise(gp*11.0)*.4;
+  gCol*=mix(1.0,.30+.95*gDetail+.45*gPatch,gNear);
+  gCol+=vec3(.019,.021,.004)*smoothstep(.54,.75,gPatch)*gNear;
   diffuseColor.rgb=gCol;`);
  };
  m.customProgramCacheKey=()=>'landscape-ground';
@@ -188,25 +194,31 @@ function stoneMaterial(color,name){
 // animated tri-scale ripple normals, depth-tinted body colour, shallow stone
 // caustics and directional sun-path glints.
 function waterMaterial(uniforms){
- const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.065,metalness:0,envMapIntensity:.42});
+ const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.15,metalness:0,envMapIntensity:.26});
  m.name='water';
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,uniforms);
-  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;vBasinOffset=uv;');
-  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
+  shader.vertexShader='uniform float uTime;\nattribute float waterDepth;\nvarying vec4 vWaterClip;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n waterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vWaterDepth=waterDepth;vBasinOffset=uv;vWaterClip=gl_Position;');
+  shader.fragmentShader='uniform float uTime;\nuniform sampler2D uBanks;\nuniform float uBankMix;\nuniform float uPump;\nuniform float uRain;\nuniform sampler2D uRipple;\nuniform vec3 uShallow;\nuniform vec3 uDeep;\nuniform vec3 uHorizon;\nuniform vec3 uZenith;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nvarying vec4 vWaterClip;\nvarying vec2 vBasinOffset;\nvarying vec3 waterWorld;\nvarying float vWaterDepth;\n'+shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
   diffuseColor.rgb=mix(uShallow,uDeep,smoothstep(.0,.65,vWaterDepth));`)
+   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+  roughnessFactor+=.13*uRain;`)
    .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
   vec2 wA=texture2D(uRipple,waterWorld.xz*.09+vec2(uTime*.017,uTime*.010)).xy*2.0-1.0;
   vec2 wB=texture2D(uRipple,waterWorld.xz*.27+vec2(-uTime*.022,uTime*.027)).xy*2.0-1.0;
   vec2 wC=texture2D(uRipple,waterWorld.xz*.023+vec2(uTime*.004,-uTime*.005)).xy*2.0-1.0;
   float wDist=length(cameraPosition-waterWorld);
-  vec2 wSlope=(wA*.5+wB*.3+wC*.7)*mix(.24,.08,smoothstep(40.0,900.0,wDist));
+  vec2 wSlope=(wA*.46+wB*.26+wC*.54)*mix(.16,.06,smoothstep(40.0,900.0,wDist));
+  if(uRain>0.0){
+    vec2 wRain=texture2D(uRipple,waterWorld.xz*1.2+vec2(uTime*.19,-uTime*.21)).xy*2.0-1.0;
+    wSlope+=uRain*(wRain*.22+wB*.055);
+  }
   // Pressure waves from each fountain break the reflected skyline. Fade
   // before the 1.4 m crest spacing becomes subpixel at aerial distances.
   float wRadius=length(vBasinOffset);
   float wEnvelope=smoothstep(.3,2.0,wRadius)*(1.0-smoothstep(2.5,14.0,wRadius));
-  wEnvelope*=1.0-smoothstep(.2,.7,fwidth(wRadius));
+  wEnvelope*=uPump*(1.0-smoothstep(.2,.7,fwidth(wRadius)));
   wSlope+=vBasinOffset/max(.3,wRadius)*(.042*wEnvelope*sin(4.5*wRadius-5.4*uTime+.45*wA.y));
   vec3 waterN=normalize(vec3(-wSlope.x,1.0,-wSlope.y));
   normal=normalize((viewMatrix*vec4(waterN,0.0)).xyz);`)
@@ -214,10 +226,24 @@ function waterMaterial(uniforms){
   vec3 wV=normalize(cameraPosition-waterWorld);
   float wF=.02+.98*pow(1.0-clamp(dot(waterN,wV),0.0,1.0),5.0);
   vec3 wR=reflect(-wV,waterN);
-  // Low reflection angles see the surrounding tree line and buildings, not open
-  // sky: a darkened horizon band stands in for a planar reflection on mobile.
-  vec3 wSurround=vec3(.03,.045,.035)+uHorizon*.1;
-  vec3 wSky=mix(wSurround,mix(uHorizon*.85,uZenith,smoothstep(.2,.6,wR.y)),smoothstep(.04,.34,wR.y));
+  // Distort the projected tree line in screen space. The texture stores
+  // linear daylight albedo. Transparent pixels reveal the current sky.
+  vec3 wSky=mix(uHorizon*1.18,uZenith,smoothstep(.03,.65,wR.y));
+  if(uBankMix>0.0){
+    vec2 wScreen=vWaterClip.xy/vWaterClip.w*.5+.5;
+    vec2 wDistort=(mat3(viewMatrix)*vec3(wSlope.x,0.,wSlope.y)).xz*vec2(.19,.52);
+    vec4 wBanks=texture2D(uBanks,wScreen+wDistort);
+    // The black transparent clear makes bilinear samples premultiplied.
+    wSky=wSky*(1.-wBanks.a*uBankMix)+wBanks.rgb*uHorizon*uBankMix;
+  }
+  // A broken, elongated reflection of the active plume between eye and jet.
+  vec2 wRay=wR.xz/max(.001,length(wR.xz));
+  float wRun=-dot(vBasinOffset,wRay);
+  float wMiss=length(vBasinOffset+wRay*wRun);
+  float wHeight=wRun*wR.y/max(.01,length(wR.xz));
+  float wJet=(1.-smoothstep(.1,.85,wMiss))*(1.-smoothstep(3.3,4.8,wHeight));
+  wJet+=.38*(1.-smoothstep(.55,2.4,wMiss))*(1.-smoothstep(1.4,2.5,wHeight));
+  wSky=mix(wSky,uHorizon*1.55,uPump*smoothstep(.2,1.,wRun)*min(.9,wJet));
   outgoingLight=mix(outgoingLight,wSky,clamp(wF,0.0,1.0)*.86);
   outgoingLight+=uHorizon*.05*(1.0-smoothstep(.0,.06,vWaterDepth));
   // Shoreline: a lapping band of broken, lit-by-the-sky froth against the
@@ -249,16 +275,34 @@ function sprayMaterial(uniforms,kind){
  return new T.ShaderMaterial({
   name:kind==='jet'?'fountain-spray':'fountain-foam',transparent:true,depthWrite:false,side:T.DoubleSide,
   uniforms:{uTime:uniforms.uTime,uHorizon:uniforms.uHorizon,uSunDir:uniforms.uSunDir,uSunColor:uniforms.uSunColor},
-  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  vertexShader:kind==='jet'?`
+   attribute vec2 flight;
+   varying vec2 vUv;
+   varying vec2 vFlight;
+   uniform float uTime;
+   void main(){
+    vUv=uv;
+    vFlight=flight;
+    vec3 p=position;
+    // Small fluctuations travel with the jet. Zero displacement at either end.
+    float pulse=sin(2.4*(uTime-uv.x*flight.x)+flight.y);
+    p.y+=.04*p.y*(4.*uv.x*(1.-uv.x))*pulse;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+   }`:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
   fragmentShader:kind==='jet'?`${light}
-   void main(){float streak=smoothstep(.15,.85,fract(vUv.x*16.0-uTime*2.4+sin(vUv.y*18.85)*.18));
-    float fade=smoothstep(.0,.06,vUv.x)*(1.0-smoothstep(.8,1.0,vUv.x));
-    gl_FragColor=vec4(scatteredLight(),(.22+.5*streak)*fade);
+   varying vec2 vFlight;
+   void main(){
+    float phase=(vUv.x*vFlight.x-uTime)*33.+vFlight.y;
+    float streak=.5+.5*sin(phase+sin(vUv.y*18.85)*1.3);
+    float breakup=smoothstep(.4,.98,vUv.x);
+    float opacity=mix(.72,.23,breakup)*(.62+.55*streak);
+    gl_FragColor=vec4(scatteredLight()*(1.04+.48*streak),opacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`:`${light}
    void main(){vec2 c=vUv-.5;float r=length(c)*2.0;float a=atan(c.y,c.x);
     float churn=.5+.5*sin(r*26.0-uTime*3.0+sin(a*7.0)*1.5);
+    churn*=.8+.45*sin(a*12.0+r*9.0-uTime*3.4);
     float alpha=(1.0-smoothstep(.55,1.0,r))*(.18+.32*churn)*smoothstep(.0,.15,r+.1);
     gl_FragColor=vec4(scatteredLight(),alpha);
     #include <tonemapping_fragment>
@@ -365,8 +409,8 @@ export function createLandscape(){
  const treeInner=3000,treeBelt=500,treeOuter=3200,lampEvery=28;
  const wind={value:0};
  const waterUniforms={
-  uTime:{value:0},uRipple:{value:rippleTexture()},
-  uShallow:{value:new T.Color(0x2c4a3e)},uDeep:{value:new T.Color(0x0b2129)},
+  uTime:{value:0},uRipple:{value:rippleTexture()},uPump:{value:1},uRain:{value:0},
+  uShallow:{value:new T.Color(0x30665f)},uDeep:{value:new T.Color(0x0e3546)},
   uHorizon:{value:new T.Color(0xb2ccdf)},uZenith:{value:new T.Color(0x5f8fc0)},
   uSunDir:{value:new T.Vector3(-.35,.67,-.65)},uSunColor:{value:new T.Color(0xfff1dc)},
  };
@@ -375,7 +419,7 @@ export function createLandscape(){
  const roads=[],roadInfo=[],walkEdges=[];
  for(const [pts,width,closed=false,kind='cyan'] of roadDefs){
   const curve=new T.CatmullRomCurve3(pts.map(([x,z])=>new T.Vector3(x,.22,z)),closed,'catmullrom',.25);
-  roads.push({curve,width});roadInfo.push({pts,width,closed,kind,curve,hw:(width+1.4)/2,samples:sampleCurve(curve,2.5)});
+  roads.push({curve,width,walkY:.28});roadInfo.push({pts,width,closed,kind,curve,hw:(width+1.4)/2,samples:sampleCurve(curve,2.5)});
  }
  // Spatial index of road centrelines for junction and clearance tests.
  const RC=20,roadGrid=new Map();
@@ -418,7 +462,10 @@ export function createLandscape(){
  // ---- Water: connected ponds, channels and fountains ----
  const waterMat=waterMaterial(waterUniforms);
  const copingMat=stoneMaterial(0xc2bcae,'pond-coping');
- const channelDefs=[[[-62,-200],[-37,-178],[-75,-160]],[[-90,-93],[-74,-62],[-32,-5],[-30,105],[-65,131]],[[-55,173],[-25,187],[13,205]],[[37,240],[50,264],[57,279]],[[52,322],[66,369],[-14,407]]];
+ const channelDefs=[[[-62,-200],[-37,-178],[-75,-160]],[[-90,-93],[-74,-62],[-32,-5],[-30,105],[-65,131]],[[-55,173],[-25,187],[13,205]],[[37,240],[50,264],[57,279]],[[52,322],[66,369],[-14,407]],
+  // Join the western garden south of CF-11 and north of CF-18.
+  [[-356,73],[-338,90],[-211,93],[-137,97],[-111,116],[-87,140]],
+ ];
  const waterRoutes=[],channelSamples=[];
  for(const points of channelDefs){
   const curve=new T.CatmullRomCurve3(points.map(([x,z])=>new T.Vector3(x,.14,z)));waterRoutes.push({curve,width:7.2});
@@ -460,7 +507,7 @@ export function createLandscape(){
   );
   overlooks.push(site);
  }
- const K=9,SEG=128;
+ const K=9,SEG=192;
  for(const [lakeIndex] of LAKES.entries()){
   // One shared centre vertex avoids degenerate triangles at the fountain.
   // UVs are metre offsets from the jet, interpolated across the merged basins.
@@ -469,7 +516,12 @@ export function createLandscape(){
   for(let k=1;k<=K;k++)for(let s=0;s<SEG;s++){
    const [ex,ez]=shorePoint(lakeIndex,s/SEG*Math.PI*2,.12),f=k/K;
    const dx=(ex-cx)*f,dz=(ez-cz)*f;
-   pos.push(cx+dx,lakeY,cz+dz);depth.push(1-Math.pow(f,1.6));uv.push(dx,dz);
+   // Carry the channel's depth through the inlet. Otherwise the shallows
+   // and lapping band trace an artificial dam across every channel mouth.
+   const channelDepth=k>=K-2 ? .55*T.MathUtils.clamp(-channelClearance(cx+dx,cz+dz)/3.6,0,1):0;
+   pos.push(cx+dx,lakeY,cz+dz);
+   depth.push(Math.max(1-Math.pow(f,1.6),channelDepth));
+   uv.push(dx,dz);
    const a=1+(k-1)*SEG+s,next=1+(k-1)*SEG+(s+1)%SEG;
    if(k===1)idx.push(0,a,next);
    else idx.push(a-SEG,a,next-SEG,next-SEG,a,next);
@@ -520,7 +572,8 @@ export function createLandscape(){
  const channels=new T.Mesh(mergeOrEmpty(channelGeos),waterMat);channels.name='water-channels';channels.receiveShadow=true;
  // Sky reflection follows the live fog/horizon colour across both lakes and channels.
  const zenithTint=new T.Color(.55,.7,.95);
- const syncWaterSky=(renderer,scene)=>{
+ const syncWaterSky=(renderer,scene,camera)=>{
+  reflectBanks(renderer,camera);
   const h=scene?.fog?.color||scene?.background;if(h?.isColor){waterUniforms.uHorizon.value.copy(h);waterUniforms.uZenith.value.copy(h).multiply(zenithTint);}
  };
  lakes.onBeforeRender=syncWaterSky;
@@ -531,13 +584,34 @@ export function createLandscape(){
 
  // Fountains: basin ring, central jet, arcing jets and churned foam.
  const jetGeos=[],foamGeos=[];
- for(const [x,z] of LAKES){
-  ring(b,copingMat,x,lakeY+.06,z,2.5,.2);
-  jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(x,lakeY,z),new T.Vector3(x,lakeY+2.2,z),new T.Vector3(x,lakeY+4.4,z)]),8,.12,6,false));
+ // Sample uniformly in flight time, so the glints rise, slow at the crown
+ // and accelerate back into the pool. All jets share one geometry and clock.
+ function jet(start,end,rise,radius,phase){
+  const up=Math.sqrt(2*rise/9.81),down=Math.sqrt(2*(rise+start.y-end.y)/9.81);
+  const duration=up+down;
+  const path=new T.QuadraticBezierCurve3(start,start.clone().lerp(end,.5),end);
+  path.v1.y=start.y+9.81*up*duration*.5;
+  path.getPointAt=path.getPoint;
+  path.getTangentAt=path.getTangent;
+  const tube=new T.TubeGeometry(path,20,radius,5,false);
+  const flight=[];
+  for(let i=0;i<tube.attributes.position.count;i++)flight.push(duration,phase);
+  tube.setAttribute('flight',new T.Float32BufferAttribute(flight,2));
+  jetGeos.push(tube);
+ }
+ for(const [basin,[x,z]] of LAKES.entries()){
+  ring(b,copingMat,x,lakeY+.03,z,2.5,.19);
+  cylinder(b,'dark',x,lakeY+.08,z,.39,.28,.29,14);
+  cylinder(b,'steel',x,lakeY+.23,z,.24,.12,.21,14);
   for(let j=0;j<12;j++){
-   const a=j/12*Math.PI*2,pts=[];
-   for(let k=0;k<=10;k++){const t=k/10;pts.push(new T.Vector3(x+Math.cos(a)*2.3*(1-t*.92),lakeY+.18*(1-t)+4*t*(1-t)*1.95,z+Math.sin(a)*2.3*(1-t*.92)));}
-   jetGeos.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts),16,.05,4,false));
+   const a=j*Math.PI/6,dx=Math.cos(a),dz=Math.sin(a);
+   const point=(r,h)=>new T.Vector3(x+dx*r,lakeY+h,z+dz*r);
+   cylinder(b,'steel',x+dx*2.5,lakeY+.22,z+dz*2.5,.103,.19,.07,8);
+   jet(point(2.5,.31),point(.78,0),j%2?1.35:1.92,.046,basin+a);
+   if(j%2===0){
+    // Six narrow streams originate at the central head and fan outward.
+    jet(point(.1,.28),point(.59,0),3.78+.32*Math.cos(a+basin),.049,a+basin);
+   }
   }
   const foam=new T.PlaneGeometry(5.4,5.4);foam.rotateX(-Math.PI/2);foam.translate(x,lakeY+.03,z);foamGeos.push(foam);
  }
@@ -647,6 +721,8 @@ export function createLandscape(){
    plant(x,z,'forest');
   }
  }
+
+ const reflectBanks=createWaterReflections(trees,overlooks,lakeY,waterUniforms,waterMat);
 
  // Site map: R = canopy shade/litter, G = moist margins near water.
  const siteSize=512,siteMin=new T.Vector2(-1400,-1250),siteExtent=new T.Vector2(2800,2500);
@@ -798,7 +874,15 @@ export function createLandscape(){
 
  root.add(b.finish('roads-gardens-street-furniture'));
  return {
-  root,roads,kineticMats,overlooks,
+  root,roads,kineticMats,overlooks,lakeY,channelY,
+  get fountainsEnabled(){return spray.visible;},
+  setFountains(enabled){
+   spray.visible=foam.visible=Boolean(enabled);
+   waterUniforms.uPump.value=enabled?1:0;
+  },
+  setRain(strength){
+   waterUniforms.uRain.value=Number.isFinite(strength)?T.MathUtils.clamp(strength,0,1):0;
+  },
   // An optional eye position drives groundcover compaction; otherwise the eye
   // of the last perspective render is used.
   update(t,eye){wind.value=t;waterUniforms.uTime.value=t;kineticMats.forEach(m=>m.uniforms.uTime.value=t);groundcover.update(eye);updateWoodland(eye);},

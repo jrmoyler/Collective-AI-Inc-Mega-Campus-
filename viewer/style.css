@@ -354,3 +354,51 @@ body:has(#map-fallback) #status { display: none; }
 @media(min-width:761px) {
  #rooms { padding: 12px 14px; max-height: calc(100dvh - 135px); }
 }
+
+/* Follow cameras and session readouts. Keep the sightline clear in portrait. */
+#field-tabs, #field-panel {
+  position: fixed; z-index: 4; box-shadow: 0 4px 18px #02081742;
+  background: var(--panel); border: 1px solid #435569; border-radius: 6px;
+  left: 50%; transform: translateX(-50%);
+}
+#field-tabs { top: calc(74px + env(safe-area-inset-top)); display: flex; padding: 3px; gap: 2px; }
+#field-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; border-color: transparent; background: transparent; font-size: 14px; }
+#field-tabs canvas { width: 20px; height: 20px; }
+#field-tabs button:is(:hover,[aria-pressed=true]) { background: #14343c; color: white; border-color: #357c78; }
+body:is(.sheet-open,.touring) #field-tabs, body:has(#layers:not([hidden]),#interior:not([hidden]),#map-fallback) #field-tabs,
+body.watching :is(#scene-caption,#markers,#hint,#toolbar,#hover-label,#status) { display: none; }
+#field-panel {
+  width: min(450px,calc(100vw - 24px)); padding: 8px 16px 12px;
+  border-top: 2px solid var(--gold); bottom: calc(16px + env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 176px - env(safe-area-inset-bottom)); overflow: auto;
+}
+.field-heading { display: flex; align-items: center; gap: 8px; }
+.field-heading h2 { font-size: 20px; font-weight:600; letter-spacing: -.04em; margin:0 auto 0 0; }
+.field-heading span { font-size: 12px; color: var(--muted); }
+#field-clock { color: var(--teal); font: 11px var(--mono); }
+#field-close { width: 44px; padding: 0; font-size: 23px; border: none; margin-right: -8px; }
+#field-panel dl { display: grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; padding: 10px 0; border-block:1px solid var(--line); margin: 6px 0; }
+#field-panel dt { color: #acc0ca; font-size: 12px; }
+#field-panel dd { font: 500 18px var(--mono); margin: 3px 0 0; }
+#field-panel dd:first-letter { letter-spacing:-.05em; }
+#field-note { font-size: 13px; color: #d4dfec; margin: 8px 0; line-height: 1.45; }
+.field-controls { display:flex; gap:6px; margin-top:6px; }
+.field-controls button { flex:1 0 auto; font-size:13px; padding: 6px 8px; }
+#field-pause { background:#14343c; border-color:#37726f; }
+@media (max-width: 520px) {
+  #field-tabs button { gap: 6px; padding-inline: 9px; font-size:13px; }
+  #field-panel { padding: 6px 12px 10px; bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #field-panel dd { font-size: clamp(13px,4vw,17px); }
+  .field-heading h2 { font-size: 18px; }
+  .field-heading span { font-size: 11px; }
+  .field-controls button { font-size: 12px; padding-inline: 4px; }
+  #field-note { min-height: 36px; font-size: 12px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #field-tabs { left: auto; transform:none; top: 71px; right: 12px; }
+  #field-tabs button { padding-inline: 7px; font-size:12px; }
+  #field-panel { left: 10px; transform:none; width: min(310px,43vw); bottom: 8px; max-height: calc(100dvh - 80px); padding: 4px 10px 8px; }
+  #field-panel dl { margin:2px 0; padding:5px 0; }
+  #field-panel :is(p,dt,button:not(#field-close)) { font-size: 11px; padding-inline: 4px; }
+  #field-panel :is(h2,dd) { font-size: 15px; }
+}

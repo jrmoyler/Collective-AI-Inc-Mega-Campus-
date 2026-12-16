@@ -3,6 +3,7 @@
 // the visitor approaches a facility, protecting the already-expensive campus view.
 import * as T from 'three';
 import {Batch,cylinder,ring,line} from './geometry.js';
+import {vectorCabin} from './facilities-01-12.js';
 import {referenceDetail13to24} from './facilities-13-24.js';
 
 function ribWall(b,x,y,z,w,h,count,mat='steel',depth=.24){
@@ -126,13 +127,28 @@ export function createReferenceFidelityDetail(f){
    for(const x of [-w*.36,w*.36])line(b,'gold',[[x,h*.665,-d*.42],[x,h*.665,d*.42]],.17);
    for(const z of [-d*.26,0,d*.26])frame(b,0,h*.10,z,w*.64,h*.55,'steel');tags.push('manufacturing portal','overhead crane structure','dense occupied hall');
    break;
-  case 9:
-   // The twenty landing pads live on the structural horseshoe. Add the tower's
-   // antennae here without duplicating pad rings above the flight surface.
-   for(const x of [-.045,.045])cylinder(b,'steel',w*x,h*1.23+1.25,-d*.05,.09,1.8,.06,8);
-   arc(b,0,h*1.23+.38,-d*.05,w*.076,w*.076,0,Math.PI*2,24,'steel',.09);
-   tags.push('circular terminal organization','roof pads','terminal envelope');
+  case 9:{
+   const roof=h*vectorCabin.roof,deck=h*.57+.32;
+   for(const x of [-.045,.045])cylinder(b,'steel',w*x,roof+1.25,-d*.05,.09,1.8,.06,8);
+   arc(b,0,roof+.38,-d*.05,w*.066,w*.066,0,Math.PI*2,24,'steel',.09);
+   // Unoccupied cargo drones on the two exchange stands below the outer ports.
+   for(const side of [-1,1]){
+    const x=side*w*.137,z=d*.214;
+    b.box('steel',x,deck+.62,z,2.6,1.15,2.8);
+    b.box('dark',x,deck+1.35,z,3.2,.54,3.4);
+    b.box('cyan',x,deck+1.34,z+1.72,2,.08,.06);
+    for(const a of [-1,1])for(const c of [-1,1]){
+     const px=x+a*2.32,pz=z+c*2.32;
+     line(b,'steel',[[x+a,deck+1.33,z+c],[px,deck+1.62,pz]],.14);
+     cylinder(b,'dark',px,deck+1.66,pz,.28,.35,.25,10);
+     const rotor=new T.TorusGeometry(1.12,.09,4,20);
+     b.add(rotor,'dark',px,deck+1.81,pz,1,1,1,0,Math.PI/2);rotor.dispose();
+     for(const angle of [.38,1.95])b.box('steel',px,deck+1.81,pz,2.12,.065,.14,angle);
+    }
+   }
+   tags.push('circular terminal organization','roof pads','cargo exchange stands');
    break;
+  }
   case 10:
    for(const fraction of [-.08,.07,.22,.37]){
     const x=fraction*w;

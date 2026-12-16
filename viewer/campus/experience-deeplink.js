@@ -2,7 +2,7 @@
 // Floors are the visitor-facing level number (L02 / B2 = 2), not a zero index.
 // Unrelated parameters (debug, qa, legacyDepth …) are always preserved.
 
-const VIEWS = ['aerial', 'north', 'ground'];
+const VIEWS = ['aerial', 'north', 'ground', 'android', 'drone', 'water'];
 const OWN = ['facility', 'floor', 'room', 'inside', 'view', 'tour'];
 
 export function parseFacility(value, facilities) {

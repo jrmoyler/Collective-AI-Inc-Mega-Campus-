@@ -495,13 +495,45 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   for(const side of [-1,1])planter(b,side*w*.33,roofTop(0,mainH)+.02,-d*.05,w*.22,2.4);
   // Curved glazed lobby with bronze floor bands carries the public name.
   const lobby=wing(b,-w*.18,d*.28,w*.52,d*.25,mainH*.62,1,{r:d*.12,skin:'copper',trim:'warm',band:.92});
-  signPanel(b,root,{x:-w*.22,y:lobby.top-1.2,z:d*.28+d*.125+.95,w:w*.32,h:2.4,depth:.5,text:'CIVIC CORE PUBLIC HUB',emblem:false});
+  // The name board is built into a bronze fascia which continues around
+  // the curved return. A low garden and benches enclose the arrival plaza.
+  const fascia=lobby.top-1.7;
+  edges(outline(lobby.w,lobby.d,d*.12),lobby.x,lobby.z,e=>{
+   if(e.nz<-.01)return;
+   b.box('dark',e.mx+e.nx*.42,fascia,e.mz+e.nz*.42,e.len+.20,3.7,.58,e.rot);
+   for(const y of [fascia-1.83,fascia+1.83])
+    b.box('gold',e.mx+e.nx*.74,y,e.mz+e.nz*.74,e.len+.24,.12,.1,e.rot);
+  });
+  const signZ=d*.405+.92;
+  signPanel(b,root,{x:-w*.136,y:fascia,z:signZ,w:w*.27,h:3.5,depth:.5,text:'CIVIC CORE PUBLIC HUB',emblem:false});
+  for(const q of [.78,1.18]){
+   const x=-w*.31,z=signZ+.08,y=fascia-q;
+   for(const sign of [-1,1])line(b,'gold',[[x+sign*q,y,z],[x,y+2*q,z]],.1);
+   b.box('gold',x,y,z,2*q,.18,.18);
+  }
+  slab(b,'path',0,0,d*.33,w*.96,d*.36,.09,3);
+  for(const x of [-w*.36,w*.09,w*.28]){
+   planter(b,x,.10,d*.429,w*.112,2.7);
+   roofTree(b,x,.96,d*.429,2.5);
+  }
+  for(let i=0;i<5;i++){
+   const x=w*(.05+i*.083);
+   b.box('steel',x,.105,d*.34,.07,.025,d*.30);
+  }
   // Sweeping solar-glass canopy: blue glass bays between steel ribs on
   // branching columns, following a real circular sweep in plan.
-  const C=[w*.22,-d*.16],R=d*.54,half=6.4,a0=Math.PI*.32,a1=Math.PI*.74,steps=18,canopyY=a=>lobby.top+.9-(a1-a)/(a1-a0)*1.6+Math.sin((a-a0)/(a1-a0)*Math.PI)*1.4;
+  const C=[w*.22,-d*.16],R=d*.54,half=7.6,a0=Math.PI*.32,a1=Math.PI*.74,steps=18,canopyY=a=>lobby.top+.9-(a1-a)/(a1-a0)*1.6+Math.sin((a-a0)/(a1-a0)*Math.PI)*1.4;
   const inner=[],outer=[];
   for(let i=0;i<=steps;i++){const a=a0+(a1-a0)*i/steps,y=canopyY(a);inner.push([C[0]+Math.cos(a)*(R-half),y,C[1]+Math.sin(a)*(R-half)]);outer.push([C[0]+Math.cos(a)*(R+half),y+.4,C[1]+Math.sin(a)*(R+half)]);}
   line(b,'steel',inner,.16);line(b,'steel',outer,.2);
+  const chord=outer.map(([x,y,z])=>[x,y-.95,z]);
+  line(b,'steel',chord,.15);
+  line(b,'warm',chord.map(([x,y,z])=>[x,y-.16,z]),.055);
+  for(let i=0;i<steps;i++){
+   line(b,'steel',[outer[i],chord[i]],.08);
+   line(b,'steel',[outer[i],chord[i+1]],.075);
+  }
+  line(b,'steel',[outer[steps],chord[steps]],.08);
   for(let i=0;i<steps;i++){
    // Each bay uses the same corner elevations as the steel frame, so
    // adjacent panels have a shared seam along the full pitched sweep.
@@ -520,16 +552,17 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    for(let i=0;i<steps;i++)line(b,'steel',[points[i],points[i+1]],.09);
   }
   line(b,'steel',[inner[steps],outer[steps]],.08);
-  for(const t of [.2,.5,.8]){
+  for(const t of [.12,.36,.58]){
    const a=a0+(a1-a0)*t,x=C[0]+Math.cos(a)*R,z=C[1]+Math.sin(a)*R,y=canopyY(a);
    cylinder(b,'steel',x,y*.35,z,.24,y*.7,.2,12);
    for(const s of [-1,1])line(b,'steel',[[x,y*.68,z],[x+Math.cos(a)*s*3.2,y+.05,z+Math.sin(a)*s*3.2]],.1);
-   line(b,'steel',[[x,y*.68,z],[x,y+.05,z]],.1);
+   line(b,'steel',[[x,y*.68,z],[x,y+.20,z]],.1);
+   line(b,'steel',[[x,y*.55,z],[x+Math.cos(a)*half,y-.55,z+Math.sin(a)*half]],.14);
   }
   // Bronze blades follow the rounded return of the civic lobby.
   for(let i=0;i<=19;i++){
    const a=Math.PI/2+i*Math.PI/38,r=d*.10+.43;
-   b.box('copper',-w*.44+d*.10+Math.cos(a)*r,lobby.h*.62,d*.305+Math.sin(a)*r,.35,lobby.h*.68,.12,-a);
+   b.box('copper',-w*.44+d*.10+Math.cos(a)*r,(fascia-1.83)/2,d*.305+Math.sin(a)*r,.58,fascia-1.83,.12,-a);
   }
   // Freestanding identity totem at the plaza edge.
   signPanel(b,null,{x:w*.43,y:3.6,z:d*.46,w:2.4,h:7.2,depth:.7,emblem:true});
@@ -873,6 +906,7 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   entry(b,-w*.34+w*.1,d*.465+1.5,w*.06);
   entry(b,kitchen.x,d*.46+1.5,w*.12);
  }else if(id===24){ // KEOC: rounded silver-banded control pavilion with curved corner sign.
+  root.userData.areaCaveat='CF-24 area and siting are unresolved in the source. The building footprint is an estimate.';
   const baseR=d*.27,cz=-d*.02,er=cornerRadius(w,d*.86,baseR);
   wing(b,0,cz,w,d*.86,h*.67,2,{r:baseR,skin:'steel',trim:'warm',band:1.5,mullion:2.6});
   const upper=wing(b,-w*.08,-d*.08,w*.80,d*.64,h*.33,1,{base:h*.67,r:d*.26,skin:'steel',trim:'warm',band:1.5,mullion:2.6,planters:false});
@@ -894,7 +928,40 @@ export function createFacility13to24(f,{deferDetails=false}={}){
    b.box('warm',e.mx+e.nx*.8,upper.base+.1,e.mz+e.nz*.8,e.len+.24,.08,.08,e.rot);
   });
   for(const side of [-1,1])planter(b,upper.x+side*upper.w*.20,upper.top+.02,d*.163,upper.w*.34,2);
-  solar(b,upper.x,upper.top+.35,upper.z,upper.w*.72,upper.d*.6);
+  // Two independent PV banks flank the planted central access strip.
+  for(const side of [-1,1])
+   solar(b,upper.x+side*upper.w*.21,upper.top+.35,upper.z,upper.w*.32,upper.d*.6);
+  planter(b,upper.x,upper.top+.02,upper.z,upper.w*.065,upper.d*.53);
+
+  // The operations gallery projects over the lower front parapet. Its
+  // metallic jambs return into the setback to meet the upper wing.
+  const gx=-w*.065,gw=w*.46,front=cz+d*.43,gy=h*.67,gh=h-gy;
+  const rear=upper.z+upper.d/2,depth=front-rear+1;
+  const gz=rear+depth/2;
+  slab(b,'steel',gx,gy+.45,gz,gw,depth,1.36,2);
+  slab(b,'steel',gx,h-.26,gz,gw,depth,1.42,2);
+  for(const side of [-1,1])
+   solar(b,gx+side*gw*.23,h+1.52,gz,gw*.38,depth*.76);
+  for(const side of [-1,1]){
+   const x=gx+side*(gw/2-1.35);
+   slab(b,'steel',x,gy+.72,gz,2.9,depth,gh+.40,1.18);
+   b.box('warm',x,gy+gh/2+.78,front+1.05,.12,gh+.18,.12);
+  }
+  const paneWidth=gw-5.6,glazingH=gh-2.07;
+  for(let i=0;i<12;i++){
+   const x=gx+paneWidth*((i+.5)/12-.5);
+   b.pane(referenceGlazing,x,gy+1.81+glazingH/2,front+.49,paneWidth/12,glazingH);
+   b.box('dark',x-paneWidth/24,gy+1.81+glazingH/2,front+.7,.14,glazingH,.46);
+  }
+  for(let k=-1;k<=1;k++)screen(b,gx+k*gw*.252,gy+gh*.59,front-4,gw*.235,gh*.44);
+  for(const y of [gy+1.55,h-.13])b.box('warm',gx,y,front+1.04,gw-4,.08,.12);
+  // Metal panel joints follow the rounded ends on the upper floor.
+  edges(outline(upper.w,upper.d,d*.26),upper.x,upper.z,e=>{
+   if(Math.abs(e.nx)<.55)return;
+   for(const y of [h-1.7,h-1.0]){
+    b.box('steel',e.mx+e.nx*.48,y,e.mz+e.nz*.48,e.len+.23,.64,.5,e.rot);
+   }
+  });
   for(let k=0;k<3;k++)screen(b,-w*.1+k*w*.12,h*.49,cz+d*.43-1.3,w*.10,h*.14);
   curvedSign(b,root,{cx:w/2-er,cz:cz+d*.43-er,radius:er+.45,a0:.12,a1:1.02,y:h*.12,h:h*.5,text:'KEOC'});
   // Layered silver cladding meets the recessed identity panel, wrapping
@@ -908,10 +975,18 @@ export function createFacility13to24(f,{deferDetails=false}={}){
   b.box('steel',rightX-returnW/2,h*.34,cz+d*.43+.48,returnW,h*.64,.62);
   for(let i=1;i<=6;i++)b.box('dark',rightX-returnW/2,h*i*.1,cz+d*.43+.81,returnW,.095,.07);
   // Curved entrance canopy at the front-left arrival.
-  sector(b,'steel',-w*.14,cz+d*.43-9,8.8,13.4,Math.PI*.3,Math.PI*.7,4.1,.62,20);
-  sector(b,'dark',-w*.14,cz+d*.43-9,13.38,13.48,Math.PI*.3,Math.PI*.7,4.34,.17,20);
-  sector(b,'warm',-w*.14,cz+d*.43-9,11.2,11.4,Math.PI*.32,Math.PI*.68,4.04,.06,20);
-  for(const a of [Math.PI*.36,Math.PI*.64])cylinder(b,'steel',-w*.14+Math.cos(a)*12.8,2.05,cz+d*.43-9+Math.sin(a)*12.8,.14,4.1,.14,10);
+  const entryX=-w*.14,entryZ=front-22;
+  sector(b,'steel',entryX,entryZ,21.5,27.1,.33*Math.PI,.67*Math.PI,6.4,1.2,32);
+  for(const y of [6.56,7.37])sector(b,'warm',entryX,entryZ,27.1,27.2,.33*Math.PI,.67*Math.PI,y,.09,32);
+  for(const side of [-1,1]){
+   const a0=side<0?.54:.34;
+   sector(b,referenceGlazing,entryX,entryZ,25.8,25.86,a0*Math.PI,(a0+.12)*Math.PI,.21,6.19,16);
+   for(let j=0;j<=6;j++){
+    const a=Math.PI*(a0+.02*j);
+    cylinder(b,'steel',entryX+Math.cos(a)*26,3.2,entryZ+Math.sin(a)*26,.17,6.4,.17,10);
+   }
+  }
+  slab(b,'stone',entryX,.02,front+2,27,7,.15,3);
   entry(b,-w*.14,cz+d*.43+1.3,w*.14);
  }
  // Copy only numeric wing records into the deferred factory. The factory is
@@ -994,7 +1069,7 @@ export function referenceDetail13to24(b,f,tags){
   case 24:{
    const top=roofTop(h*.67,h*.33);
    plantUnit(b,-w*.36,top,-d*.30,2.4,1.8);plantUnit(b,-w*.3,top,-d*.30,2.4,1.8);
-   bollards(b,-w*.14,d*.41+4.2,w*.2,6);
+   bollards(b,-w*.14,d*.41+6,w*.2,6);
    tags.push('control pavilion roof plant','curved canopy arrival','silver floor bands');break;}
   default:throw new Error('referenceDetail13to24 only handles CF-13..24');
  }

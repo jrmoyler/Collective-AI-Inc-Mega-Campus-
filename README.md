@@ -14,6 +14,12 @@ Touch devices enable **Quick travel** by default. Tap **Explore this floor** and
 
 The exterior uses Three.js. Entering a building loads Babylon.js alongside a losslessly packed character asset. The production build generates that binary from the tracked mesh data. Both fonts ship locally with their licenses. On browsers without WebGL the directory, map and floor plans stay available.
 
+## Follow campus activity
+
+Use **Android** (`/?view=android`), **Drone** (`/?view=drone`) or **Water** (`/?view=water`) to follow the kinetic paving, rooftop parcel transfers and connected water gardens. Use **Export log** to save a simulated activity snapshot. See the [operating assumptions and review captures](evidence/campus-operations/README.md) for the energy balance, rainfall calculation and delivery counts.
+
+Run `npm run test:operations` after building to exercise the touch controls, handoffs, export, rain and orientation change in Chromium. For an hour of activity without a GPU, run `node scripts/campus-activity.mjs 3600 0`.
+
 ## Rebuild the Blender assets
 
 Blender 5.3.1 generated both live GLBs and the bentwood seating mesh used on all 74 floors. The viewer uses the committed files, so running the app needs no Blender installation. Set `BLENDER` to the 5.3.1 executable to regenerate them.

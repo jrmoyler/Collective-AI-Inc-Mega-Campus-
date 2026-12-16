@@ -169,6 +169,8 @@ function insideWall(loop,x,y){
  return inside;
 }
 const loadingBays=[-.08,.07,.22,.37];
+// Shared elevations for the Vector control room, its console and antennae.
+export const vectorCabin={sill:1.09,roof:1.30};
 const builders={
 1(b,{w,d,h}){
  // Blue crystalline curtain tower with gold lit fins every fourth mullion.
@@ -179,6 +181,23 @@ const builders={
  for(let i=0;i<4;i++){const j=(i+1)%4;verts.push(crown[i][0],cb,crown[i][1],crown[j][0],cb,crown[j][1],crown[j][0],ys[j],crown[j][1],crown[i][0],cb,crown[i][1],crown[j][0],ys[j],crown[j][1],crown[i][0],ys[i],crown[i][1]);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(verts,3));g.computeVertexNormals();b.add(g,blueCurtain);g.dispose();
  for(let i=0;i<4;i++){const j=(i+1)%4;line(b,'gold',[[crown[i][0],ys[i],crown[i][1]],[crown[j][0],ys[j],crown[j][1]]],.14);beam(b,[crown[i][0],cb,crown[i][1]],[crown[i][0],ys[i],crown[i][1]],.16,'dark');}
+ // Deep, raked crown fins close the gap between the glazing and roof line.
+ for(let i=0;i<4;i++){
+  const j=(i+1)%4;
+  for(let k=1;k<12;k++){
+   const [x,z]=crown[i].map((u,n)=>T.MathUtils.lerp(u,crown[j][n],k/12));
+   const rise=T.MathUtils.lerp(ys[i],ys[j],k/12)-cb;
+   b.box('dark',x,cb+rise/2,z,.22,rise,.22);
+  }
+ }
+ // Blue-glass folded vertical reveal alongside the projecting rooms.
+ for(const s of [-1,1]){
+  const x=w*(.045+s*.053),bottom=10.25;
+  b.box('dark',x,(cb+bottom)/2,d*.411,1.1,cb-bottom,2.2);
+  b.box('gold',x,(cb+bottom)/2,d*.411+1.15,.17,cb-bottom,.12);
+ }
+ b.box(blueCurtain,w*.045,(cb+10.25)/2,d*.422,w*.10,cb-10.25,.08);
+ for(const t of [.022,.045,.068])b.box('warm',t*w,(cb+10.25)/2,d*.425,.09,cb-10.25,.12);
  // Separate the bright apex mark from the lower, printed brand monolith.
  brandPier(b,-w*.36,d*.41,w*.22,h*.48,{depth:1.4,logo:0});
  logoA(b,-w*.30,h*.785,d*.408,h*.092,0,'cyan');
@@ -190,14 +209,35 @@ const builders={
   plate(b,inset(p,-.36),y-.55,.56,'dark');
   edgeGlow(b,p,y+.05,'warm',.23);edgeGlow(b,p,y+h*.10-.7,'gold',.19);
   rail(b,p,y+h*.10+.35);garden(b,w*.31,y+h*.10+.4,d*.25,w*.33,2.6);
-  office(b,w*.31,y+.35,d*.12,4);
-  if(fraction<.6)display(b,w*.31,y+h*.051,-d*.08,w*.32,h*.065);
+  if(fraction<.6){
+   // Dark surround and luminous blue displays on the two presentation floors.
+   display(b,w*.326,y+h*.051,-d*.08,w*.32,h*.068);
+   if(fraction===.43){
+    const globe=new T.TorusGeometry(3,.095,5,32);
+    for(const sx of [.36,.72,1])b.add(globe,'cyan',w*.326,y+h*.051,-d*.08+.23,sx,1,1);
+    globe.dispose();
+   }
+  }
+  for(const s of [-1,1]){
+   b.box('dark',w*(.31+s*.12),y+h*.05,d*.394,.58,h*.1,.68);
+   b.box('gold',w*(.31+s*.12),y+h*.05,d*.394+.36,.1,h*.1,.08);
+  }
+  garden(b,w*.31,y+h*.10+.4,-d*.085,w*.33,2.6);
   for(const s of [-1,1])beam(b,[w*.12,y-4,d*.12+s*d*.23],[w*.5,y,d*.12+s*d*.23],.18,'dark');
  }
  // Oculus observation deck: overhanging round deck, glass balustrade, planted
  // ring and an open circular oculus framed by a lit gold rim.
  const cx=-w*.10,cz=-d*.02,top=h*.97,R=w*.27;
- cylinderShell(b,cx,cz,w*.13,top-h*.88,1,h*.88,{glass:blueCurtain});
+ // Wider glass observation lounge. The recessed upper ring frames the
+ // open centre and carries the edge of the roof garden on radial beams.
+ cylinderShell(b,cx,cz,R*.88,top-h*.88,1,h*.88,{glass:'glazing',core:false,roof:false,segments:32});
+ for(let i=0;i<16;i++){
+  const a=i*Math.PI/8,c=Math.cos(a),s=Math.sin(a);
+  beam(b,[cx+c*R*.86,cb,cz+s*R*.86],[cx+c*R*.86,top,cz+s*R*.86],.19,'gold');
+  beam(b,[cx+c*R*.53,top-.22,cz+s*R*.53],[cx+c*R*.98,top-.22,cz+s*R*.98],.22,'dark');
+ }
+ hoop(b,'warm',cx,cb+.12,cz,R*.84,.11);
+ hoop(b,'gold',cx,top-.9,cz,R*.90,.14);
  plate(b,circle(cx,cz,R,56),top,.55,'dark',[circle(cx,cz,R*.52,40)]);
  ring(b,'gold',cx,top+.56,cz,R,.09);hoop(b,'warm',cx,top+.62,cz,R*.52,.19);ring(b,'warm',cx,top-.05,cz,R*.97,.05);
  perimeter(b,circle(cx,cz,R-.3,56),top+.55,1.15,{skin:'steel',bay:3});
@@ -207,9 +247,16 @@ const builders={
   cylinder(b,'steel',x,cb+mast/2,-d*.30,.22,mast,.12,10);
   b.box('warm',x,cb+mast,-d*.30,.19,.32,.19);
  }
- b.box('dark',0,5.9,d*.50,w*.42,2.1,1.2);
- // Warm lit podium and double entrance.
- shell(b,rect(0,d*.2,w*.95,d*.6),0,5,1,{floor:litFloorCool});entry(b,0,d*.505,w*.3);
+ // Double-height podium with a projecting name band and roof garden.
+ const base=rounded(0,d*.20,w*.95,d*.60,2.2);
+ shell(b,base,0,10,1,{floor:litFloorCool,band:1.12,fin:3});
+ edgeGlow(b,base,9.1,'warm',.19);
+ garden(b,w*.309,10.33,d*.08,w*.246,d*.27);
+ garden(b,w*.02,10.33,d*.45,w*.44,2.7);
+ b.box('dark',w*.055,8.65,d*.50,w*.50,3.15,1.4);
+ for(const y of [7.12,10.18])b.box('gold',w*.055,y,d*.50+.73,w*.5,.12,.09);
+ for(const side of [-1,1])b.box('dark',w*(.055+side*.247),3.65,d*.5,.54,7.3,1.4);
+ entry(b,w*.055,d*.505,w*.3);
  // Free-standing plaza monolith (reference far-left signage slab).
  brandPier(b,-w*.47,d*.36,w*.08,h*.30,{depth:1.6,rot:Math.PI/2,logo:.7});
 },
@@ -443,18 +490,40 @@ entry(b,w*.25,d*.46,w*.24);
   cylinder(b,'dark',x,y+.2,z,r,.4,r*1.08,28);hoop(b,'warm',x,y+.42,z,r*.95,.1);hoop(b,'gold',x,y+.43,z,r*.55,.07);
   b.box('white',x,y+.43,z,.16,.04,r*.8);b.box('white',x,y+.43,z,r*.5,.04,.16);
  }
- // Air-traffic control tower rising from the service court.
- cylinderShell(b,0,-d*.05,w*.045,h*1.04,3,0,{fin:2});
- cylinderShell(b,0,-d*.05,w*.09,h*.19,1,h*1.04,{glass:blueCurtain,mullion:'gold'});
- plate(b,circle(0,-d*.05,w*.10,40),h*1.23,.35,'dark');hoop(b,'gold',0,h*1.23+.36,-d*.05,w*.10,.12);hoop(b,'warm',0,h*1.04+.3,-d*.05,w*.093,.08);
- cylinder(b,'steel',0,h*1.23+1.65,-d*.05,.12,2.6,.05,8);hoop(b,'cyan',0,h*1.23+1.5,-d*.05,.8,.05);
- // Raked steel legs splay from the control shaft to the observation cabin.
- for(let i=0;i<10;i++){
-  const a=i*Math.PI/5,c=Math.cos(a),s=Math.sin(a);
-  beam(b,[w*.044*c,h*.78,-d*.05+w*.044*s],[w*.089*c,h*1.04,-d*.05+w*.089*s],.22,'dark');
-  beam(b,[w*.089*c,h*1.04,-d*.05+w*.089*s],[w*.101*c,h*1.23,-d*.05+w*.101*s],.15,'steel');
+ // A raised, outward-sloping control cabin and guard gallery above the
+ // battery exchange court. The shaft starts at the actual service deck.
+ const zc=-d*.05,deck=h*.57+.32,sill=h*vectorCabin.sill,roof=h*vectorCabin.roof;
+ const foot=w*.054,cap=w*.075;
+ cylinder(b,'dark',0,(deck+sill)/2,zc,w*.039,sill-deck,w*.039,24);
+ for(let i=0;i<16;i++){
+  const a=i*Math.PI/8,c=Math.cos(a),s=Math.sin(a);
+  b.box('steel',w*.04*c,(deck+sill)/2,zc+w*.04*s,.23,sill-deck,.23);
+  beam(b,[foot*c,sill,zc+foot*s],[cap*c,roof,zc+cap*s],.13,'steel');
  }
- hoop(b,'gold',0,h*.78,-d*.05,w*.046,.18);
+ cylinder(b,'steel',0,sill-.55,zc,w*.039,1.1,foot,24);
+ cylinder(b,'dark',0,sill+.13,zc,foot+.13,.26,foot+.13,32);
+ const glazing=new T.CylinderGeometry(cap,foot,roof-sill,16,1,true);
+ b.add(glazing,blueCurtain,0,(roof+sill)/2,zc);glazing.dispose();
+ cylinder(b,'dark',0,roof+.17,zc,cap+.34,.34,cap+.34,32);
+ for(const [y,r] of [[sill,foot+.25],[roof,cap+.36]])hoop(b,'warm',0,y,zc,r,.1);
+ const balcony=h*.79;
+ plate(b,circle(0,zc,w*.074,32),balcony,.36,'steel',[circle(0,zc,w*.038,24)]);
+ rail(b,circle(0,zc,w*.073,24),balcony+.36);
+ hoop(b,'gold',0,balcony,zc,w*.074,.14);
+ cylinder(b,'steel',0,roof+1.05,zc,.12,1.54,.05,8);hoop(b,'cyan',0,roof+1.04,zc,.86,.06);
+ // Recessed service lanes, wheel stops and two smaller turnaround circles.
+ for(const s of [-1,1]){
+  const x=s*w*.137;
+  hoop(b,'gold',x,deck+.095,d*.214,w*.061,.095);
+  hoop(b,'warm',x,deck+.085,d*.214,w*.048,.08);
+  for(let k=0;k<5;k++)b.box('steel',s*(w*.137+3),deck+.026,d*.294+k*2,.18,.05,1.45);
+  for(let k=0;k<4;k++){
+   const z=d*(-.16+k*.065);
+   b.box('steel',x,deck+1.1,z,4,2.2,3.6);
+   for(const q of [-1,1])b.box('dark',x+q*2.05,deck+1.23,z,.13,1.66,3.25);
+   b.box('warm',x,deck+2.26,z,3.6,.14,.16);
+  }
+ }
  // Front cross-docking bays and the VECTOR HUB fascia follow the curved drum face.
  const R=d*.42,cx0=w*.47-R,cz0=d*.45-R;
  const face=x=>{const ax=Math.abs(x);if(ax<=cx0)return [x,d*.45,0];const dx=ax-cx0,dz=Math.sqrt(Math.max(0,R*R-dx*dx));return [x,cz0+dz,Math.sign(x)*Math.atan2(dx,dz)];};
@@ -628,7 +697,13 @@ function robotCell(b,x,y,z){
 function occupiedDetails(b,f){const {id,w,d,h}=f;const tags=[];
  switch(id){
  case 1:
-  for(const frac of [.20,.43,.66]){const y=h*frac+.28;meeting(b,w*.31,y,d*.14,7);display(b,w*.30,y+2.7,-d*.12+1,6.5,2.6);tags.push('cantilever meeting suite');}
+  for(const frac of [.20,.43,.66]){
+   const y=h*frac+.35;
+   if(frac===.43){
+    for(let row=0;row<3;row++)for(let col=-3;col<=3;col++)chair(b,w*.33+col*1.4,y,d*.1+row*1.7,Math.PI);
+   }else meeting(b,w*.33,y,d*.14,7);
+   tags.push(frac===.43?'command theater':frac===.2?'client demonstration':'cantilever meeting suite');
+  }
   for(let level=1;level<11;level+=2)office(b,-w*.20,level*h*.88/12+.28,d*.28,5);
   break;
  case 2:
@@ -661,7 +736,7 @@ function occupiedDetails(b,f){const {id,w,d,h}=f;const tags=[];
   tags.push('articulated assembly robots','machine safety cages');break;
  case 9:
   for(let i=-2;i<=2;i++){const x=i*w*.16;for(let j=0;j<3;j++){b.box('dark',x+(j-1)*.8,.85,d*.30,.65,1.5,.7);display(b,x+(j-1)*.8,1.4,d*.30+.37,.35,.25);b.box('gold',x+(j-1)*.8,.3,d*.30+.4,.50,.055,.04);}}
-  office(b,0,h*1.04+.35,-d*.05,2);tags.push('battery-swap cabinets','air traffic console');break;
+  office(b,0,h*vectorCabin.sill+.26,-d*.05,2);tags.push('battery-swap cabinets','air traffic console');break;
  case 10:
   for(const fraction of loadingBays){const x=fraction*w,z=d*.32;b.box('steel',x,.7,z,3,.12,4);for(let j=0;j<10;j++){const geo=new T.CylinderGeometry(.07,.07,2.9,8);geo.rotateZ(Math.PI/2);b.add(geo,'steel',x,.80,z-1.8+j*.4);geo.dispose();}for(const side of [-1,1])b.box('steel',x+side*1.3,.35,z,.07,.7,3.4);b.box('copper',x,.98,z,1.3,.25,1.1);}
   tags.push('receiving roller conveyors','staging pallets');break;
@@ -703,7 +778,7 @@ function nearDetailFactory(f,levels){
 
 // Architectural nameplates mounted 5 cm proud of the authored fascia faces.
 const signAnchors={
- 1:({w,d})=>({text:'THE PRISM',width:w*.33,height:1.5,position:[0,5.9,d*.50+.65]}),
+ 1:({w,d})=>({text:'THE PRISM',width:w*.39,height:2.15,position:[w*.055,8.65,d*.50+.78]}),
  3:({w,d,h})=>({text:'THE VAULT',width:w*.2,height:1.15,position:[0,h*.27,d*.233+.25]}),
  4:({w,d,h})=>({text:'ROYAL LIBRARY & HYBRID LEARNING ACADEMY',width:w*.37,height:1.4,position:[0,h*.36-1.1,d*.43+.60]}),
  2:({w,d,h})=>({text:'COLLECTIVE AI',width:w*.34,height:h*.034,position:[-w*.205,h*.60,d*.42+1.71]}),
