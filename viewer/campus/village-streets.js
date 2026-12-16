@@ -2,6 +2,7 @@
 // Franklin County's survey define the corridors. Lane use and paving are
 // illustrative. Traffic and pedestrians consume these same alignments.
 import * as T from 'three';
+import {setSurfaceOffset} from './geometry.js';
 
 const circle=[-327.1,337.7];
 const streets=[
@@ -72,12 +73,57 @@ function cutWalks(){
 const walks=cutWalks();
 export const walkRoutes=walks.map(w=>w.points);
 
-// One indexed draw for asphalt, gutters, stonework, rumble strips and
-// road paint. Sample the terrain across each lane as well as along it.
+// Paint belongs to the asphalt. Previously each stripe re-sampled the DEM
+// independently, only 8 mm above a differently triangulated carriageway.
+// At bends the two surfaces intersected even with perfect depth precision.
+// Evaluate the paint and pavement scores on the road itself, with coverage
+// over a pixel footprint so narrow lines recede smoothly on approach.
+function streetFinish(shader){
+  shader.vertexShader='attribute vec4 lane; varying vec4 vLane;\n'+
+    shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvLane=lane;');
+  shader.fragmentShader=`
+    varying vec4 vLane;
+    float stripe(float d,float halfSize,float pixel){
+      return clamp((halfSize-abs(d))/pixel+.5,0.,min(1.,2.*halfSize/pixel));
+    }
+  `+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    vec2 pixel=max(fwidth(vLane.xy),vec2(.0001));
+    float s=vLane.y;
+    if(vLane.w!=0.){
+      float w=abs(vLane.z),remaining=abs(vLane.w)-s,across=abs(vLane.x);
+      float line=0.,gold=0.;
+      if(min(s,remaining)>8. && w>4.4){
+        gold=stripe(across-.1425,.0675,pixel.x);
+        line=stripe(across-w+.575,.075,pixel.x);
+        if(w>6.6 && min(s,remaining)>11.)
+          line=max(line,stripe(across-4.305,.065,pixel.x)*stripe(mod(s-.5,5.)-2.5,1.,pixel.y));
+      }
+      // Signs on the two constant lane parameters flag the marked throats.
+      float start=vLane.z>0.?s:1e5;
+      float end=vLane.w>0.?remaining:1e5;
+      float edge=stripe(across,w-.45,pixel.x);
+      float bars=stripe(mod(vLane.x+w-.28,1.06)-.53,.26,pixel.x);
+      float stopLine=vLane.x<0.?start-8.09:end-7.91;
+      line=max(line,edge*max(bars*stripe(min(start,end)-6.,1.,pixel.y),
+        stripe(stopLine,.09,pixel.y)*smoothstep(.18,.3,across)));
+      float gutter=smoothstep(3.,5.,min(s,remaining))*smoothstep(w-.41,w-.37,across);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.292,.262,.212),gutter);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.768,.456,.067),gold);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.906,.880,.687),line);
+    }else if(vLane.z>0.){
+      float seam=stripe(fract(s+.5)-.5,.0115,pixel.y);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.301,.235,.165),seam);
+    }
+  `);
+}
+
+// One indexed draw for asphalt, gutters, stonework and road paint.
 export function addStreets(group,heightAt,survey){
-  const positions=[],colors=[],uv=[],indices=[],tones=new Map();
-  const asphalt=0x555857,paint=0xf4f1d8,yellow=0xe8b449,stone=0xcac1b2;
-  function point([x,z],lift,color){
+  const positions=[],colors=[],uv=[],lanes=[],indices=[],tones=new Map();
+  const asphalt=0x555857,yellow=0xe8b449,stone=0xcac1b2;
+  function point([x,z],lift,color,cross=0,station=0,width=0,length=0){
+    lanes.push(cross,station,width,length);
     if(!tones.has(color))tones.set(color,new T.Color(color));
     const {r,g,b}=tones.get(color);
     positions.push(x,heightAt(x,z)+lift,z);
@@ -85,62 +131,41 @@ export function addStreets(group,heightAt,survey){
     return positions.length/3-1;
   }
   function face(a,b,c,d){indices.push(a,b,c,c,b,d)}
-  function band(path,start,end,left,right,y,tint,lift=y){
+  function strip(path,left,right,y,tint,lift=y,width=0,length=0,dropStart=0,dropEnd=0){
     let prev;
-    for(let j=start;j<=end;j++){
-      const a=point(offset(path,j,left),y,tint);
-      point(offset(path,j,right),lift,tint);
-      if(j>start)face(prev,prev+1,a,a+1);
+    for(let j=0;j<path.length;j++){
+      const drop=dropStart*Math.max(0,1-j/6)+dropEnd*Math.max(0,1-(path.length-1-j)/6);
+      const a=point(offset(path,j,left),y-drop,tint,left,j,width,length);
+      point(offset(path,j,right),lift-drop,tint,right,j,width,length);
+      if(j)face(prev,prev+1,a,a+1);
       prev=a;
     }
   }
-  function strip(path,...args){band(path,0,path.length-1,...args)}
+  // Sink only the ends of joining branches under the through lane. The
+  // four-way junction by the retail arc has three successive approach
+  // levels. Finish the taper before any moving car reaches its first sample.
+  const tieIns=[[0,0],[0,2],[2,0],[1,2],[2,0],[2,2],[2,2],[0,2],[3,0],[2,0],[2,0],[2,0]];
   for(const [i,path] of axes.entries()){
     const width=streets[i][0],n=path.length-1;
+    const start=[2,3,4,5,6,7,8,9].includes(i);
+    const end=[0,1,2,3,6,7,9].includes(i);
+    const [dropStart,dropEnd]=tieIns[i];
     const steps=Math.ceil(width/2);
     for(let j=-steps;j<steps;j++){
       const tint=j===0||j===-1?asphalt:Math.abs(j+.5)<2?0x585a58:0x616261;
-      band(path,0,n,j*width/steps,(j+1)*width/steps,.077+i*.0002,tint);
-    }
-    // Terminate paint at junctions, keeping the turn pockets open.
-    for(const side of [-1,1]){
-      if(width>4.4){
-        band(path,8,n-8,side*.075,side*.21,.087,yellow);
-        band(path,8,n-8,side*(width-.65),side*(width-.50),.088,paint);
-      }
-      if(width>6.6)for(let j=12;j<n-11;j+=5)
-        band(path,j,j+2,side*4.24,side*4.37,.088,paint);
-    }
-    // Crossings at the four roundabout throats and main connectors.
-    for(const end of [false,true]){
-      if(!(end?[0,1,2,3,6,7,9]:[2,3,4,5,6,7,8,9]).includes(i))continue;
-      const j=end?n-7:5;
-      for(let d=-width+.55;d<width-.52;d+=1.06)
-        band(path,j,j+2,d,d+.52,.098,paint);
-      const side=end?1:-1;
-      const k=end?j-1:j+3;
-      const a=offset(path,k,.25*side),b=offset(path,k,side*(width-.55));
-      const v=offset(path,k+1,.25*side);
-      const delta=[(v[0]-a[0])*.18,(v[1]-a[1])*.18];
-      const shift=p=>p.map((q,m)=>q+delta[m]);
-      face(point(a,.094,paint),point(b,.094,paint),point(shift(a),.094,paint),point(shift(b),.094,paint));
+      strip(path,j*width/steps,(j+1)*width/steps,.077,tint,.077,start?width:-width,end?n:-n,
+        .013*dropStart,.013*dropEnd);
     }
   }
   for(const {points:path,side} of walks){
     const s=d=>d*side;
-    strip(path,s(-1.84),s(-1.44),.08,0x958c7f);
-    strip(path,s(-1.44),s(-1.44),.079,0x80786b,.193);
+    // Model the vertical kerb. Its old horizontal gutter sat almost
+    // coplanar with the outer 40 cm of every lane.
+    strip(path,s(-1.44),s(-1.44),.071,0x80786b,.193);
     strip(path,s(-1.44),s(-1.18),.193,0xdfd9ca);
-    strip(path,s(-1.18),s(-.79),.19,0x9a6550);
-    strip(path,s(-.79),s(1.22),.19,stone);
+    strip(path,s(-1.18),s(-.79),.19,0x9a6550,.19,1);
+    strip(path,s(-.79),s(1.22),.19,stone,.19,1);
     strip(path,s(1.22),s(1.22),.19,0x998573,-.02);
-    // Scored expansion joints and staggered brick edging.
-    for(let i=1;i<path.length;i++){
-      const a=offset(path,i-1,s(-1.18)),b=offset(path,i-1,s(1.22));
-      const end=path[i],start=path[i-1];
-      const shift=p=>p.map((q,m)=>q+(end[m]-start[m])*.023);
-      face(point(a,.197,0x958571),point(b,.197,0x958571),point(shift(a),.197,0x958571),point(shift(b),.197,0x958571));
-    }
   }
   // Roundabout apron. The county's closed median ring constrains the
   // diameter, and the inner lawn stays open to surrounding plantings.
@@ -157,11 +182,11 @@ export function addStreets(group,heightAt,survey){
       prev=p;
     }
   }
-  for(let i=0;i<5;i++)annulus(radius+i*2.2,radius+(i+1)*2.2,.084,.084,asphalt);
+  for(let i=1;i<5;i++)annulus(radius+i*2.2,radius+(i+1)*2.2,.084,.084,asphalt);
   annulus(radius-1,radius,.25,.25,0xd3c8ad);
   annulus(radius,radius,.25,.085,0xbab099);
   annulus(radius,radius+2,.085,.085,0x995e4c);
-  annulus(radius+2,radius+2.2,.09,.09,yellow);
+  annulus(radius+2,radius+2.2,.085,.084,yellow);
   annulus(radius-3,radius-1,.06,.25,0x638044);
   annulus(0,radius-3,.06,.06,0x64874d);
   // Subtle aggregate, mipmapped to avoid crawling noise in aerial views.
@@ -182,9 +207,12 @@ export function addStreets(group,heightAt,survey){
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setAttribute('lane',new T.Float32BufferAttribute(lanes,4));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const pavement=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,map,roughness:.9}));
+  pavement.material.onBeforeCompile=streetFinish;
+  setSurfaceOffset(pavement.material,0,-2);
   pavement.name='Market Square · lane surfaces, walks and raised kerbs';
   pavement.receiveShadow=true;
   group.add(pavement);

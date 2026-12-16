@@ -1,0 +1,206 @@
+/* New Albany is a geographic inset with its own scale, independent of the
+   oblique campus illustration and its unsited boundary. */
+.town-inset {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  text-align: left;
+  margin: 10px 16px 0;
+  padding: 0 15px 0 0;
+  background: #102831;
+  border-color: #446063;
+  overflow: hidden;
+}
+.town-inset b { font-weight: 550; font-size: 17px; }
+.town-inset small { display: block; color: #b3cacc; font-size: 12px; margin-top: 2px; }
+.town-inset strong { margin-left: auto; color: #f3cf7f; font-size: 13px; white-space: nowrap; }
+.town-thumbnail {
+  position: relative;
+  flex: 0 0 78px;
+  aspect-ratio: 1;
+  background-size: 304.64% 277.5%;
+  background-position: 28.62% 74.95%;
+}
+.town-thumbnail::after {
+  content: '';
+  position: absolute;
+  left: 72%;
+  top: 83%;
+  transform: translate(-50%,-50%);
+  background: #f3cf7f;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #14212a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #f2c37466;
+}
+#fallback-town-map { width: min(580px,100%); flex-shrink: 0; }
+#town-map {
+  width: min(1060px,calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #0a1722;
+  color: #f4f1e8;
+  border: 1px solid #50616c;
+  border-radius: 8px;
+}
+#town-map::backdrop { background: #020913da; }
+#town-map button { min-height: 44px; }
+#town-map button:disabled { cursor: default; }
+.town-heading {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: #0a1722;
+  border-bottom: 1px solid #314552;
+}
+.town-heading > div { margin-right: auto; }
+.town-heading h2 { margin: 3px 0 0; font-size: 34px; letter-spacing: -.04em; }
+#town-map-campus { color: #f1cc7f; font-size: 13px; }
+#town-map-close { width: 44px; padding: 0; font-size: 23px; }
+.town-layout { display: grid; grid-template-columns: minmax(0,1fr) 316px; }
+.town-explorer { display: flex; flex-direction: column; min-width: 0; }
+.town-bar { display: flex; padding: 5px 12px; gap: 8px; background: #0f202c; }
+.town-bar button { font-size: 14px; padding: 4px 12px; background: transparent; border-color: transparent; }
+.town-bar button:is(:hover,[aria-pressed=true]) { background: #184046; border-color: #417971; color: #bcf8ea; }
+.town-viewport { position: relative; flex: 1 0 clamp(335px,56dvh,560px); overflow: hidden; background: #102831; }
+#town-map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#town-map-canvas:active { cursor: grabbing; }
+#town-map-canvas:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.town-viewport:has(:focus-visible#town-map-canvas)::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  border: 2px solid #fff;
+  box-shadow: 0 0 2px 2px #09222c;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+.town-zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 2px; }
+.town-zoom button { font-size: 23px; padding: 0; width: 44px; }
+#town-scale, .town-north {
+  position: absolute;
+  pointer-events: none;
+  text-align: center;
+  color: #fff;
+  background: #091521e6;
+  font: 11px var(--mono);
+  padding: 3px 0;
+}
+#town-scale { bottom: 12px; left: 12px; border: solid #f4e5b4; border-width: 0 1px 2px; white-space: nowrap; }
+.town-north { left: 10px; top: 10px; width: 23px; }
+.town-north::before {
+  display: block;
+  content: '';
+  border: solid transparent;
+  border-width: 0 4px 12px;
+  border-bottom-color: #e8c072;
+  width: 0;
+  margin: 1px auto;
+}
+#town-pins .town-pin {
+  position: absolute;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  transform: translate(-50%,-100%);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.town-pin span {
+  display: block;
+  padding: 5px 8px;
+  color: #f7fcf8;
+  background: #0c2330;
+  border: 1px solid #a5c9cc;
+  box-shadow: 0 2px 4px #02192788;
+  border-radius: 4px;
+}
+.town-pin:not(.town-lot)::after {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: 5px auto -5px;
+  background: #f9fcff;
+  border-radius: 50%;
+  border: 2px solid #0b2330;
+}
+#town-pins .town-lot { transform: translate(-50%,-50%); width: 44px; }
+.town-lot span, .town-pin[data-place="homes"] span {
+  width: fit-content;
+  margin: auto;
+  background: #edc776;
+  color: #111d23;
+  border-color: #ffe5ac;
+}
+.town-pin:is(:hover,:focus-visible) span { background: #97f3d8; color: #071820; }
+#town-instructions, .town-credit { padding: 12px 18px; font-size: 13px; color: #c9d9da; }
+.town-credit { border-top: 1px solid #314552; color: #98b2bd; font-size: 11px; }
+.town-guide { border-left: 1px solid #314552; padding: 22px 18px 12px; }
+.town-guide label, .town-guide h3 { font-size: 18px; font-weight: 550; }
+.town-guide h3 { margin: 12px 0 5px; }
+.town-guide p { color: #becfd6; font-size: 13px; line-height: 1.4; margin: 0 0 12px; }
+#town-house-list button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 7px;
+  border: 0;
+  border-top: 1px solid #344753;
+  border-radius: 0;
+  padding: 13px 2px;
+  background: transparent;
+  font-size: 14px;
+}
+#town-house-list button:hover { background: #17313d; }
+#town-house-list span { color: #98b2bd; font: 11px var(--mono); }
+#town-house-list small { font-size: 12px; margin-left: auto; }
+#town-house-list [data-flow="in"] small { color: #e9c674; }
+#town-house-list [data-flow="out"] small { color: #53e4c4; }
+#town-house-list [data-flow="short"] small { color: #ffad94; }
+#town-map-impact { padding: 14px 0 0; border-top: 1px solid #344753; }
+#town-inspect:not(:empty) { color: #e9c674; }
+@media(max-width:760px) {
+  .town-inset { padding-right: 8px; gap: 8px; margin: 6px 8px; }
+  .town-inset b { font-size: 14px; }
+  .town-inset strong, .town-inset small { font-size: 11px; }
+  .town-thumbnail { flex-basis: 60px; }
+  #town-map { width: calc(100vw - 12px); max-height: calc(100dvh - 16px); }
+  .town-layout { grid-template-columns: 1fr; }
+  .town-heading { padding: 10px 12px; gap: 8px; }
+  .town-heading h2 { font-size: 24px; }
+  .town-heading .eyebrow { display: block; font-size: 9px; letter-spacing: 1px; }
+  #town-map-campus { padding: 5px; max-width: 104px; font-size: 12px; }
+  .town-bar { justify-content: space-evenly; padding: 3px; gap: 2px; }
+  .town-bar button { font-size: 13px; padding: 4px 7px; flex: 1 0 auto; }
+  .town-viewport { flex-basis: clamp(290px,40dvh,420px); }
+  #town-instructions, .town-credit { padding: 8px 12px; font-size: 11px; }
+  .town-guide { display: flex; flex-direction: column; padding: 12px 14px 6px; border: 0; border-top: 1px solid #314552; }
+  .town-guide label, #town-destinations { order: 2; }
+  .town-guide label, .town-guide h3 { font-size: 16px; margin: 0 0 3px; }
+  .town-guide p { font-size: 12px; margin-bottom: 6px; }
+  #town-house-list button { padding: 8px 2px; }
+  #town-map-impact { padding: 8px 0 0; }
+}
+@media(max-height:510px) {
+  .town-heading { padding-block: 5px; }
+  .town-heading h2 { font-size: 21px; }
+  .town-heading .eyebrow { display: none; }
+  .town-viewport { flex-basis: 235px; }
+  .town-layout { grid-template-columns: minmax(0,1fr) min(36vw,290px); }
+  .town-guide { padding: 8px; }
+  #town-house-list button { flex-wrap: wrap; gap: 4px; padding: 5px 0; }
+}

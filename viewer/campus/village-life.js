@@ -2,6 +2,7 @@
 // Model axes are +X forward, +Z right. Each lane uses its own arc-length table,
 // so the outside of a bend never pulls ahead of the speedometer or wheel roll.
 import * as T from 'three';
+import {setSurfaceOffset} from './geometry.js';
 
 const TAU=2*Math.PI;
 const mod=(n,d)=>((n%d)+d)%d;
@@ -164,6 +165,23 @@ export function addParkedCars(group,parking){
  return populate(group,[],parking);
 }
 
+// Open traces wrap at their ends. Fade every part of an actor together
+// across those seams and at distance cutoffs. The ordered mask is anchored
+// to pixels (no time noise) and leaves depth testing and occlusion intact.
+function routeFade(shader){
+ shader.vertexShader='attribute float coverage; varying float routeCoverage;\n'+
+  shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nrouteCoverage=coverage;');
+ shader.fragmentShader='varying float routeCoverage;\n'+
+  shader.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   #include <clipping_planes_fragment>
+   if(routeCoverage<1.){
+    const mat4 threshold=mat4(0.,12.,3.,15.,8.,4.,11.,7.,2.,14.,1.,13.,10.,6.,9.,5.);
+    ivec2 cell=ivec2(mod(floor(gl_FragCoord.xy),4.));
+    if(routeCoverage*16.<=threshold[cell.x][cell.y]+.5)discard;
+   }
+  `);
+}
+
 function populate(group,streams,parking=null){
  const root=new T.Group();
  root.name=parking?'Village Center · parked cars':'Village Center · moving traffic, walkers and bicycles';
@@ -172,6 +190,9 @@ function populate(group,streams,parking=null){
  const cars=parking?.length??count('car'),bikes=count('cycle'),people=count('walk')+bikes;
  root.userData={cars,bikes,walkers:people-bikes};
  const batches=[];
+ let coverage=1;
+ const depth=parking?null:new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+ if(depth)depth.onBeforeCompile=routeFade;
  const fabric=new T.MeshStandardMaterial({roughness:.78});
  const enamel=new T.MeshStandardMaterial({roughness:.32,metalness:.23});
  const tint=new T.MeshStandardMaterial({roughness:.13,metalness:.46});
@@ -181,7 +202,14 @@ function populate(group,streams,parking=null){
   mesh.name=name;
   mesh.frustumCulled=!!parking;
   mesh.receiveShadow=mesh.castShadow=!material.transparent;
-  if(!parking)mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  if(!parking){
+   const channel=new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count),1,true);
+   geometry.setAttribute('coverage',channel.setUsage(T.DynamicDrawUsage));
+   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   material.onBeforeCompile=routeFade;
+   mesh.customDepthMaterial=depth;
+   if(!batches.length)mesh.addEventListener('dispose',()=>depth.dispose());
+  }
   mesh.setColorAt(0,color);
   if(!parking)mesh.instanceColor.setUsage(T.DynamicDrawUsage);
   root.add(mesh);
@@ -193,6 +221,7 @@ function populate(group,streams,parking=null){
    part.scale.set(w,h,d);
    part.updateMatrix();
    mesh.setMatrixAt(mesh.count,part.matrix.premultiply(world));
+   if(!parking)geometry.attributes.coverage.setX(mesh.count,coverage);
    mesh.setColorAt(mesh.count++,color.setHex(c));
   };
  }
@@ -202,7 +231,7 @@ function populate(group,streams,parking=null){
  const tyre=batch('Rolling tyres',new T.CylinderGeometry(.5,.5,1,parking?9:16).rotateX(Math.PI/2),cars*8,enamel);
  const wheel=batch('Bicycle rims',new T.TorusGeometry(.322,.021,5,20),bikes*2);
  const contact=batch('Contact shadows',new T.CircleGeometry(.5,16).rotateX(-Math.PI/2),cars+people,
-  new T.MeshBasicMaterial({transparent:true,opacity:.36,depthWrite:false}));
+  setSurfaceOffset(new T.MeshBasicMaterial({transparent:true,opacity:.36,depthWrite:false}),0,-3));
  const bodies=[false,true].map(suv=>[
   batch(suv?'Wagons':'Saloons',coachwork(suv,false),cars,enamel),
   batch(suv?'Wagon windows':'Saloon windows',coachwork(suv,true),cars,tint)
@@ -309,7 +338,10 @@ function populate(group,streams,parking=null){
  }
  const p=new T.Vector3(),d=new T.Vector3(),unit=new T.Vector3(),back=new T.Vector3();
  const q=new T.Quaternion(),e=new T.Euler();
- function update(seconds=0,camera){
+ // Reserve a wide border for moving shadows and camera gestures. Test the
+ // actor once, before generating any matrices for its parts or wheel roll.
+ const envelope=new T.Sphere(p,72);
+ function update(seconds=0,camera,frustum){
   for(const mesh of batches)mesh.count=0;
   if(parking)parking.forEach(([x,y,z,yaw,slope=0,bank=0],i)=>{
    e.set(bank,yaw,slope,'YZX');
@@ -323,14 +355,24 @@ function populate(group,streams,parking=null){
     const u=mod(s,length)/length;
     road.getPointAt(u,p);
     const dist=camera?p.distanceToSquared(camera):0;
-    if(dist>(motor?1050**2:214**2))continue;
+    const limit=motor?1050:214;
+    if(dist>limit*limit||(frustum&&!frustum.intersectsSphere(envelope)))continue;
+    const range=1-T.MathUtils.smoothstep(dist,(.87*limit)**2,limit*limit);
+    coverage=orbit?range:range*T.MathUtils.smoothstep(Math.min(u,1-u)*length,0,speed*.85);
     if(motor){
      // Align the axles to the grade, even where the terrain changes slope.
      road.getPointAt(orbit?mod(u-1.36/length,1):Math.max(0,u-1.36/length),back);
      road.getPointAt(orbit?mod(u+1.36/length,1):Math.min(1,u+1.36/length),d);
      if(orbit||(s>1.36&&s<length-1.36))p.y=(d.y+back.y)*.5;
      d.sub(back).normalize();
-    }else road.getTangentAt(u,d);
+    }else{
+     // Use a short wheelbase for bicycles and smooth out foot heading
+     // around tight corners without temporary vectors on every frame.
+     const span=(kind==='cycle'?.54:.16)/length;
+     road.getPointAt(Math.max(0,u-span),back);
+     road.getPointAt(Math.min(1,u+span),d);
+     d.sub(back).normalize();
+    }
     const scale=motor?1:actor.scale;
     e.set(0,-Math.atan2(d.z,d.x),motor||kind==='cycle'?Math.asin(d.y):0,'YXZ');
     world.compose(p,q.setFromEuler(e),unit.setScalar(scale));
@@ -344,7 +386,7 @@ function populate(group,streams,parking=null){
   }
   for(const mesh of batches){
    if(mesh.count&&!parking){
-    for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+    for(const attr of [mesh.instanceMatrix,mesh.instanceColor,mesh.geometry.attributes.coverage]){
      attr.clearUpdateRanges();
      attr.addUpdateRange(0,mesh.count*attr.itemSize);
      attr.needsUpdate=true;

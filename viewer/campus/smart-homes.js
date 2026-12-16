@@ -2,7 +2,7 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {BoxGeometry,Group,Mesh} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {FACILITIES} from './data.js';
-import {materials} from './geometry.js';
+import {materials,setDepthRank} from './geometry.js';
 
 // One request shares materials and maps between all four targets. The homes
 // retain independent transforms, with a separate garden for the CF-17 exhibit.
@@ -20,6 +20,9 @@ export async function loadHomes(buffer){
       const mat=mesh.material;
       mesh.castShadow=!mat.transparent;
       if(mat.transparent)mat.depthWrite=false;
+      // Terra Axis laminates stand only 5 mm above their metal trays.
+      // Preserve the racking at eye level, bias the cells at aerial ranges.
+      if(mat.name==='PV laminate')setDepthRank(mat,-1);
       if(mat.map)mat.map.anisotropy=4;
       home.add(mesh);
     }

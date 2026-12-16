@@ -4,7 +4,7 @@ import * as T from 'three';
 import {Sky} from 'three/addons/objects/Sky.js';
 import {createCanvas} from '@napi-rs/canvas';
 import {nearPlaneFor,fixedDepthStep,createDepthRange,skyDepthVertexShader,NEAR_MIN,ranksResolve,AERIAL_RANK_SEPARATION} from '../viewer/campus/depth-precision.js';
-import {Batch,materials,applyDepthConvention,DEPTH_OFFSET_UNITS,DEPTH_RANK} from '../viewer/campus/geometry.js';
+import {Batch,materials,applyDepthConvention,DEPTH_OFFSET_UNITS,DEPTH_RANK,REVERSED_DEPTH_OFFSET_UNITS,setSurfaceOffset} from '../viewer/campus/geometry.js';
 import {facadeEdge,roofCoping,occupiedBays} from '../viewer/campus/facade-craft.js';
 import {configureFacilityDetails,DETAIL_GLASS_ORDER,SHELL_GLASS_ORDER} from '../viewer/campus/facility-details.js';
 import {getPostprocessingSamples} from '../viewer/campus/postprocessing-capabilities.js';
@@ -27,6 +27,25 @@ test('near plane updates are damped so the projection does not breathe every fra
  assert.equal(update(camera,1200),true);const first=camera.near;
  assert.equal(update(camera,1210),false);assert.equal(camera.near,first);
  assert.equal(update(camera,600),true);assert.ok(camera.near<first);
+ const near=camera.near;
+ camera.near=.035;camera.updateProjectionMatrix();
+ assert.equal(update(camera,600),true,'walkthrough exit must restore the exterior depth range');
+ assert.equal(camera.near,near);
+});
+
+test('reversed depth uses fixed-unit decal offsets after falling back from float depth',()=>{
+ const stripe=setSurfaceOffset(new T.MeshBasicMaterial(),-6,-24);
+ const panel=materials.dark.clone();
+ const mesh=new T.Mesh(new T.BoxGeometry(),[stripe,panel]);
+ applyDepthConvention(mesh,true,true);
+ assert.equal(stripe.polygonOffsetUnits,24*REVERSED_DEPTH_OFFSET_UNITS/DEPTH_OFFSET_UNITS);
+ assert.equal(panel.polygonOffsetUnits,-DEPTH_RANK.dark*REVERSED_DEPTH_OFFSET_UNITS);
+ applyDepthConvention(mesh,true,false);
+ assert.equal(stripe.polygonOffsetUnits,24);
+ assert.equal(panel.polygonOffsetUnits,-DEPTH_RANK.dark*DEPTH_OFFSET_UNITS);
+ applyDepthConvention(mesh,false);
+ assert.equal(stripe.polygonOffsetUnits,-24);
+ mesh.geometry.dispose();stripe.dispose();panel.dispose();
 });
 
 test('sky dome stays on the far plane under a reversed depth buffer',()=>{

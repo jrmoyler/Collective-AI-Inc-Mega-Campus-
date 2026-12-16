@@ -385,6 +385,9 @@ export function createEnergyInfrastructure() {
       });
       board.instanceColor.needsUpdate=true;
     }
+    // A paused view can still change source, storage and lighting. Refresh
+    // the indicators above but leave the stationary fan buffers on the GPU.
+    if(seconds===prev)return;
     const dt=prev<0?0:Math.max(0,seconds-prev);prev=seconds;
     const speed=Math.min(1,Math.max(0,(load-unservedMW-heat)/45));
     rotation=(rotation+dt*speed*6)%(2*Math.PI);

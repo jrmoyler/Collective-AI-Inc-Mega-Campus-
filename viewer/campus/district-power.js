@@ -69,3 +69,30 @@ export function districtPower({phase='day',profile='campus',island=false,clouds=
     next:{elapsedHours:storage.elapsedHours+STEP,soc:cell.next,homeSoc:dwellings.map(h=>h.nextSoc)},
   };
 }
+
+// Compare the same interval at each household meter before line losses. Hold
+// dispatch fixed so the outage reserve rule cannot masquerade as a link benefit.
+// Sum deficits and surpluses separately: off grid, one home's surplus cannot
+// cover a neighbor's shortfall.
+export function compareHomeLink(state, selected = null) {
+  const all = state.homes.dwellings;
+  const ids = selected == null ? all.map((_, i) => i) : [selected];
+  const imports = [], exports = [];
+  let demand = 0, shortfall = 0, spill = 0, nextSoc = 0;
+  for (const id of ids) {
+    const home = all[id];
+    const net = home.demand - home.pv - home.batteryKW;
+    demand += home.demand * STEP;
+    shortfall += Math.max(0, net) * STEP;
+    spill += Math.max(0, -net) * STEP;
+    nextSoc += home.nextSoc / ids.length;
+    // Use the same threshold as the animated feeder indicators.
+    if (home.exchangeKW > .001) imports.push(id);
+    if (home.exchangeKW < -.001) exports.push(id);
+  }
+  return {
+    imports, exports, nextSoc,
+    linked: {servedKWh:demand, unusedSolarKWh:0},
+    offGrid: {servedKWh:demand-shortfall, unusedSolarKWh:spill}
+  };
+}

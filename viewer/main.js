@@ -1,3 +1,5 @@
+import './campus/home-walk.css';
+import {bindTownMap,addTownInset} from './campus/town-map.js';
 import {bindFieldViews} from './campus/field-views.js';
 import {navigationProfile,shadowRefresh} from './campus/navigation-profile.js';
 import {loadInterior} from './campus/load-interior.js';
@@ -174,6 +176,7 @@ function focus({view=null,shot:overrides={},onComplete=null}={}){if(!selected||!
 function disposePostprocessing(){
  if(!composer)return;
  const disposing=composer;composer=null;bloom=null;
+ if(scene)applyDepthConvention(scene,reversedDepth,false);
  try{renderer?.setRenderTarget(null);}catch(error){console.warn('Render target cleanup failed',error);}
  for(const pass of disposing.passes)try{pass.dispose?.();}catch(error){console.warn('Render pass cleanup failed',error);}
  try{disposing.dispose();}catch(error){console.warn('Composer cleanup failed',error);}
@@ -205,6 +208,7 @@ function failGraphics(error){
  xp.dismissWelcome?.(false);
  setLayers(false);
  createCampusMap($('#app'),select);
+ addTownInset($('#map-fallback'));
  $('#retry-graphics').hidden=false;
  reveal();
  for(const id of ['toolbar','scene-caption','hint','focus','markers'])if($('#'+id))$('#'+id).hidden=true;
@@ -415,12 +419,21 @@ function bind(){
  $('#retry-graphics').onclick=()=>location.reload();
  minimap=bindInteriorMinimap($('#interior-minimap'),{onVisit:index=>interior?.visit(index)});
  bindExperience({cancelFlight:()=>{flight?.pause();flight=null;},select,chooseFloor,setView,moveCamera,focus:options=>focus(options),reduced,mobile,facilityHeight,invalidate:invalidateExterior,cycleSolar,
-  get selected(){return selected;},get arrivalFloor(){return arrivalFloor;},get arrivalRoom(){return arrivalRoom;},get graphicsReady(){return graphicsReady;},get busy(){return !!(interior||entering);},
-  get camera(){return camera;},get scene(){return scene;},get buildings(){return buildings;},get reversedDepth(){return reversedDepth;},get trees(){return landscape?.trees;}});
+  get selected(){return selected;},get arrivalFloor(){return arrivalFloor;},get arrivalRoom(){return arrivalRoom;},get graphicsReady(){return graphicsReady;},get busy(){return !!(interior||entering||field?.district.walking||$('#town-map')?.open);},
+  get camera(){return camera;},get scene(){return scene;},get buildings(){return field?.exploring?[]:buildings;},get reversedDepth(){return reversedDepth;},get trees(){return landscape?.trees;}});
  updateTrip=bindVisitorAtlas((id,floor)=>{
   if(entering)exit();
   closeDirectory();select(id,floor);
   focus({view:'ground',shot:GROUND_SHOT});
+ });
+ bindTownMap({
+  getPower:()=>field?.power,
+  getTarget:()=>field?.district.mapTarget,
+  visit(place,point){
+   if(!graphicsReady||!field)return;
+   if(field.active!=='new-albany')field.start('new-albany');
+   field.district.visit(place,point,{explore:true});
+  }
  });
  // Panel-only actions need no new WebGL frame when motion is reduced.
  for(const id of ['labels','energy-layer','mesh-layer','fleet-layer']){
@@ -458,7 +471,7 @@ function bind(){
  if($('#fleet-layer'))$('#fleet-layer').onchange=e=>{if(fleets)fleets.root.visible=e.target.checked;};
  document.querySelectorAll('[data-move]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);interior?.hold(b.dataset.move,true);};for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,()=>interior?.hold(b.dataset.move,false));});
  window.addEventListener('blur',()=>{document.querySelectorAll('[data-move]').forEach(b=>interior?.hold(b.dataset.move,false));});
- window.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('#plan-dialog')?.open||$('#visitor-atlas')?.open||$('#shortcut-help')?.open)return;
+ window.addEventListener('keydown',e=>{if(e.key!=='Escape'||field?.district.walking||$('#town-map')?.open||$('#plan-dialog')?.open||$('#visitor-atlas')?.open||$('#shortcut-help')?.open)return;
   if(field?.active){field.stop();return;}
   if(interior||entering){exit();return;}
   if(xp.tour?.state.active){xp.tour.stop();$('#tour')?.focus();return;}
@@ -501,7 +514,10 @@ async function boot(){
  const finishFleetPreload=beginFleetPreload();
  {const gl=renderer.getContext(),debug=gl.getExtension('WEBGL_debug_renderer_info');performanceReport.event('graphics-capabilities',{api:gl.getParameter(gl.VERSION),vendor:gl.getParameter(debug?debug.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE)});}
  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();performanceReport.event('exterior-context-lost');performanceReport.pause('exterior-context-lost');flight?.pause();flyover=false;graphicsGeneration++;graphicsReady=false;planViewer.setTourAvailable(false);frameLoop?.stop();environmentTarget?.dispose();environmentTarget=null;if(scene)scene.environment=null;exit();message('Graphics paused · waiting for the browser to restore them');});
- scene=new T.Scene();scene.background=new T.Color(0x6a2848);scene.fog=new T.Fog(0xe88870,1700,4000);sky=createAtmosphere();scene.add(sky);camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.5,9000);camera.position.fromArray(aerialPosition());controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,10,70);controls.enableDamping=!reduced;
+ // One visibility switch keeps campus-only meshes, including unculled instances,
+ // out of both the district colour pass and its shadow pass.
+ const campusRoot=new T.Group();campusRoot.name='Campus grounds';
+ scene=new T.Scene();scene.add(campusRoot);scene.background=new T.Color(0x6a2848);scene.fog=new T.Fog(0xe88870,1700,4000);sky=createAtmosphere();scene.add(sky);camera=new T.PerspectiveCamera(42,innerWidth/innerHeight,.5,9000);camera.position.fromArray(aerialPosition());controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,10,70);controls.enableDamping=!reduced;
  if(coarse){controls.dampingFactor=.22;controls.zoomSpeed=1.65;controls.rotateSpeed=1.18;controls.panSpeed=1.3;}
  controls.maxPolarAngle=Math.PI/2-.02;controls.minDistance=8;controls.maxDistance=2300;controls.update();controls.addEventListener('start',()=>{if(field?.exploring)return;field?.stop(false);xp.dismissWelcome?.();document.body.classList.add('exploring');flight?.pause();flight=null;flyover=false;setView(null);});
  ambient=new T.AmbientLight(0xffead4,.28);scene.add(ambient);
@@ -510,7 +526,7 @@ async function boot(){
  aetherFill=new T.PointLight(0x66f0ff,1400,180,2);aetherFill.position.set(437,90,212);scene.add(aetherFill);
 
  if($('#load-message'))$('#load-message').textContent='Sculpting the living campus…';
- landscape=createLandscape();scene.add(landscape.root);
+ landscape=createLandscape();campusRoot.add(landscape.root);
  try{
   const samples=mobile?null:getPostprocessingSamples(renderer,4,{floatDepth:reversedDepth});
   if(samples!==null){
@@ -548,10 +564,14 @@ async function boot(){
  let last=performance.now(),frames=0;const projected=new T.Vector3(),viewPoint=new T.Vector3();
  controls.addEventListener('change',invalidateExterior);
  function render(now){
-  const dt=Math.min((now-last)/1000,.05);last=now;if(interior||entering||document.hidden||!graphicsReady||($('#plan-dialog')?.open&&!pendingReadyEvent))return;field.before(dt);clock=field.time.seconds;
+  const dt=Math.min((now-last)/1000,.05);last=now;if(interior||entering||document.hidden||!graphicsReady||(($('#plan-dialog')?.open||$('#town-map')?.open)&&!pendingReadyEvent))return;field.before(dt);clock=field.time.seconds;
 
   if(flyover&&!reduced){camera.position.set(Math.sin(clock*.032)*1100,720,Math.cos(clock*.032)*1100);controls.target.set(0,12,-40);}
-  controls.update();
+  const district=field.district;
+  if(!district.walking){
+   controls.update();
+   district.boundCamera();
+  }
   // With motion reduced, the fleet and landscape have a fixed clock. A stationary
   // view can retain its last GPU frame until camera, layers or loaded assets change.
   const steering=moving||!!flight||now-lastGesture<160;
@@ -562,9 +582,17 @@ async function boot(){
   if(field.time.paused&&!exteriorDirty&&!performanceReport.active&&!acceptancePanel&&!pendingReadyEvent)return;
   const changed=exteriorDirty;
   exteriorDirty=false;
-  landscape?.update(clock,camera.position);infrastructure?.update(clock,field.power);fleets?.update(field.time.fleetSeconds,camera.position);field.after();
-  streetFurniture?.userData.update(camera.position);for(const building of buildings)building.userData.updateDetails?.(camera.position);sky.position.copy(camera.position);sky.material.uniforms.time.value=clock;
-  const orbitDistance=camera.position.distanceTo(controls.target);if(!legacyDepth)depthRange(camera,orbitDistance);
+  campusRoot.visible=!district.city;
+  if(campusRoot.visible){
+   landscape?.update(clock,camera.position);
+   infrastructure?.update(clock,field.power);
+   streetFurniture?.userData.update(camera.position);
+   for(const building of buildings)building.userData.updateDetails?.(camera.position);
+  }
+  fleets?.update(field.time.fleetSeconds,camera.position,district.city);
+  field.after();
+  sky.position.copy(camera.position);sky.material.uniforms.time.value=clock;
+  const orbitDistance=camera.position.distanceTo(controls.target);if(!legacyDepth&&!district.walking)depthRange(camera,orbitDistance);
   if(renderQuality!==quality)applyRenderProfile();
   // checkPostprocessing may drop MSAA after a resize or context restore.
   if(composer?.fxaa)composer.fxaa.enabled=composer.renderTarget1.samples===0&&!mobile;
@@ -582,6 +610,7 @@ async function boot(){
   scene.fog.far=villageView?2640:air.fogFar;
   renderer.info.autoReset=false;renderer.info.reset();
   if(composer)composer.render();else renderer.render(scene,camera);
+  if(district.city&&changed)district.projectHomes();
   if(pendingReadyEvent){performanceReport.event(pendingReadyEvent,{effects:!!composer,width:renderer.domElement.width,height:renderer.domElement.height});if(pendingReadyEvent==='exterior-context-restored')message('Graphics restored');pendingReadyEvent=null;reveal();}
   acceptancePanel?.frame(renderer.domElement,{engine:'Three.js',facility:selected?.key||'campus',quality,camera:camera.position.toArray(),target:controls.target.toArray()});
   if(performanceReport.active){let meshes=0;scene.traverseVisible(object=>{if(object.isMesh)meshes++;});performanceReport.record({engine:'Three.js',quality,width:renderer.domElement.width,height:renderer.domElement.height,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,meshes});}
@@ -590,7 +619,7 @@ async function boot(){
    let nearestLake=Infinity;
    for(const [lx,lz,rx,rz] of LAKES){const d=Math.hypot(camera.position.x-lx,camera.position.z-lz)-Math.max(rx,rz);if(d<nearestLake)nearestLake=d;}
    const waterFactor=Math.max(0,1-Math.max(0,nearestLake)/140);
-   xp.sound.updateScene({altitude:Math.max(0,camera.position.y),waterFactor:waterFactor*(landscape.fountainsEnabled?1:.3),interior:false,dusk:solarPreset(solarMode).duskLevel});
+   xp.sound.updateScene({altitude:Math.max(0,camera.position.y),waterFactor:waterFactor*(landscape.fountainsEnabled?1:.3),interior:district.walking,dusk:solarPreset(solarMode).duskLevel});
   }
   if(showLabels&&!field.active&&(changed||!!flight||frames===1)){
    const far=camera.position.length()>800;const occupied=[];const host=document.getElementById('markers');
@@ -621,18 +650,21 @@ async function boot(){
  const markerHost=document.getElementById('markers');
  for(let i=0;i<FACILITIES.length;i++){
   const f=FACILITIES[i];
-  const group=createFacility(f,{deferDetails:true});applyDepthConvention(group,reversedDepth);group.userData.updateDetails=configureFacilityDetails(group,{onCreate:detail=>applyDepthConvention(detail,reversedDepth)});buildings.push(group);scene.add(group);
+  const group=createFacility(f,{deferDetails:true});applyDepthConvention(group,reversedDepth,!!composer);group.userData.updateDetails=configureFacilityDetails(group,{onCreate:detail=>applyDepthConvention(detail,reversedDepth,!!composer)});buildings.push(group);campusRoot.add(group);
   const el=document.createElement('button');el.className='marker';el.textContent=String(f.id).padStart(2,'0');el.setAttribute('aria-label',`${f.key} ${f.name}`);el.title=`${f.key} · ${f.name}`;el.onclick=()=>selectFromScene(f.id);
   if(markerHost)markerHost.append(el);markers.push({el,f});
   if(i%5===4)await yieldFrame();
  }
- scene.add(createArrivalCourts(FACILITIES));
- infrastructure=createInfrastructure();scene.add(infrastructure.root);
- fleets=createFleets(landscape.roads,await finishFleetPreload());fleets.setDusk(solarPreset(solarMode).duskLevel);scene.add(fleets.root);
- new GLTFLoader().load(`${import.meta.env.BASE_URL}models/synergy-node.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();for(const [x,z] of SPIRES){const node=g.scene.clone(true);node.position.set(x+13,0,z);node.name='Blender physical synergy node';scene.add(node);}},undefined,e=>{console.warn('Synergy node detail unavailable',e);message('Some node detail failed to load; mesh towers remain available.');});
- new GLTFLoader().load(`${import.meta.env.BASE_URL}models/campus-street-furniture.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();streetFurniture=createStreetFurniture(g.scene);applyDepthConvention(streetFurniture,reversedDepth);streetFurniture.userData.update(camera.position);streetFurniture.userData.setDusk?.(solarPreset(solarMode).duskLevel>.5);scene.add(streetFurniture);},undefined,e=>console.warn('Street furniture detail unavailable',e));
+ campusRoot.add(createArrivalCourts(FACILITIES));
+ infrastructure=createInfrastructure();campusRoot.add(infrastructure.root);
+ fleets=createFleets(landscape.roads,await finishFleetPreload());fleets.setDusk(solarPreset(solarMode).duskLevel);campusRoot.add(fleets.root);
+ new GLTFLoader().load(`${import.meta.env.BASE_URL}models/synergy-node.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();for(const [x,z] of SPIRES){const node=g.scene.clone(true);node.position.set(x+13,0,z);node.name='Blender physical synergy node';campusRoot.add(node);}},undefined,e=>{console.warn('Synergy node detail unavailable',e);message('Some node detail failed to load; mesh towers remain available.');});
+ new GLTFLoader().load(`${import.meta.env.BASE_URL}models/campus-street-furniture.glb`,g=>{if(!renderer){disposeSceneResources(g.scene);return;}invalidateExterior();streetFurniture=createStreetFurniture(g.scene);applyDepthConvention(streetFurniture,reversedDepth,!!composer);streetFurniture.userData.update(camera.position);streetFurniture.userData.setDusk?.(solarPreset(solarMode).duskLevel>.5);campusRoot.add(streetFurniture);},undefined,e=>console.warn('Street furniture detail unavailable',e));
  const ray=new T.Raycaster(),pointer=new T.Vector2();
  let start=null;
+ canvas.addEventListener('pointermove',e=>{
+  if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>7)start=null;
+ });
  canvas.addEventListener('pointerdown',e=>{
   start=e.isPrimary&&e.button===0?[e.clientX,e.clientY,e.pointerId]:null;
  });
@@ -643,7 +675,7 @@ async function boot(){
   if(!origin||origin[2]!==e.pointerId||Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>7)return;
   pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
   ray.setFromCamera(pointer,camera);
-  if(field?.exploring)return;
+  if(field?.exploring){field.district.pick(ray);return;}
   const id=pickFacility(ray,buildings);
   if(id!=null)selectFromScene(id);
  });
@@ -655,7 +687,7 @@ async function boot(){
  });
  if($('#load-message'))$('#load-message').textContent='Preparing materials and lighting…';
  field=bindFieldViews({camera,controls,scene,infrastructure,landscape,fleets,reduced,cycleSolar,setView,
-  getPhase:()=>solarMode,prepareGeometry:g=>applyDepthConvention(g,reversedDepth),
+  getPhase:()=>solarMode,prepareGeometry:g=>applyDepthConvention(g,reversedDepth,!!composer),
   invalidate:invalidateExterior,announce:text=>xp.announce?.(text),
   prepare(){
    xp.tour?.stop();xp.dismissWelcome?.();flight?.pause();flight=null;flyover=false;
@@ -665,7 +697,7 @@ async function boot(){
    return xp.view;
   }
  });
- applyDepthConvention(scene,reversedDepth);
+ applyDepthConvention(scene,reversedDepth,!!composer);
  const startupRenderer=renderer,startupGeneration=graphicsGeneration;
  if(startupRenderer.getContext().isContextLost()){reveal();return;}
  await startupRenderer.compileAsync(scene,camera);

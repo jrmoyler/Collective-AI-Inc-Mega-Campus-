@@ -6,10 +6,10 @@ import {addStreets,roadRoutes,walkRoutes,plantingAxes} from './village-streets.j
 import {addLife,addParkedCars} from './village-life.js';
 import survey from './new-albany.json' with {type:'json'};
 import {speciesTemplates,barkMaterial,botanicalMaterial} from './botanical.js';
-import {materials} from './geometry.js';
+import {materials,setSurfaceOffset} from './geometry.js';
+import {homeLots as homes} from './town-map-lots.js';
 
 const W=1706,D=1554, rows=survey.terrain.length-1, cols=survey.terrain[0].length-1;
-const homes=[[-160,424,-.35],[-135,432,-.23],[-110,437,-.15],[-85,440,-.09]];
 const stone=0xf0e7d5, wood=0x905632, glass=0x234055;
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 function heightAt(x,z){
@@ -40,7 +40,9 @@ function landscape(group,invalidate){
     });
   }
   groundFinish(mat);
-  mesh(group,'USGS ground surface · USDA NAIP land cover',terrain,mat,false);
+  // Recede the terrain rather than pulling all foreground road detail
+  // through wheels and low planting at long range.
+  mesh(group,'USGS ground surface · USDA NAIP land cover',terrain,setSurfaceOffset(mat,0,2),false);
   // Extend the edge elevations beneath county outlines that cross the tile
   // boundary. The second NAIP tile shares the survey centre and covers
   // four times its width and depth. The outer ring is imagery only.
@@ -640,9 +642,8 @@ function grove(group){
   const contact=new T.BufferGeometry();
   contact.setAttribute('position',new T.Float32BufferAttribute(p,3));
   contact.setAttribute('color',new T.Float32BufferAttribute(col,4));contact.setIndex(tri);
-  mesh(group,'Village tree contact shade',contact,new T.MeshBasicMaterial({
-    vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
-  }),false);
+  const shadeMaterial=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false});
+  mesh(group,'Village tree contact shade',contact,setSurfaceOffset(shadeMaterial,-.25,-1),false);
   roseRunBanks();
   // Planted banks along the walking approach. Low bent ribbons taper to
   // individual blades, with a taller shrub stratum in the sheltered pockets.
@@ -793,16 +794,29 @@ export function createNewAlbany(invalidate=()=>{}){
   const trim=parked.children.filter(m=>m.name==='Rolling tyres'||m.name==='Trim and accessories');
   const move=addLife(group,heightAt,roadRoutes,walkRoutes);
   const local=new T.Vector3();
-  let lastTime=-1,lastPhase;
+  let lastTime=-1,lastPhase,usedCamera=false;
+  const previousRotation=new T.Quaternion(),projection=new T.Matrix4();
+  const localClip=new T.Matrix4(),frustum=new T.Frustum();
   const previous=new T.Vector3(Infinity,0,0);
-  function update(t,position,phase){
+  function update(t,position,phase,camera){
     // A stationary reduced-motion view keeps its GPU buffers unchanged.
-    if(t===lastTime&&phase===lastPhase&&position.equals(previous))return;
+    if(t===lastTime&&phase===lastPhase&&position.equals(previous)&&usedCamera===!!camera&&
+      (!camera||(camera.quaternion.equals(previousRotation)&&camera.projectionMatrix.equals(projection))))return;
+    usedCamera=!!camera;
+    if(camera){
+      previousRotation.copy(camera.quaternion);
+      projection.copy(camera.projectionMatrix);
+      camera.updateMatrixWorld();
+      group.updateMatrix();
+      localClip.multiplyMatrices(projection,camera.matrixWorldInverse).multiply(group.matrix);
+      frustum.setFromProjectionMatrix(localClip,camera.coordinateSystem,camera.reversedDepth);
+    }
     lastTime=t;lastPhase=phase;previous.copy(position);
     local.copy(position).sub(group.position);
-    for(const layer of smallParts)layer.visible=local.y<185;
-    for(const layer of trim)layer.visible=local.y<115||Math.hypot(local.x+328,local.z-165)<230;
-    move(t,local);
+    for(const layer of smallParts)layer.visible=local.y<(layer.visible?192:178);
+    const lotDistance=Math.hypot(local.x+328,local.z-165);
+    for(const layer of trim)layer.visible=local.y<(layer.visible?120:110)||lotDistance<(layer.visible?240:220);
+    move(t,local,camera?frustum:null);
     channel.value=t;
     fixtures.material.emissiveIntensity=phase==='dusk'?2.7:phase==='dawn'?.84:.03;
     if(group.userData.villageWind)group.userData.villageWind.value=t;

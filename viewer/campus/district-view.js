@@ -1,3 +1,6 @@
+import {partitionTown} from './town-blocks.js';
+import {Vector3,MathUtils} from 'three';
+import {bindHomeImpact} from './home-impact.js';
 import {ENERGY_STOPS,createEnergyInfrastructure} from './energy-infrastructure.js';
 import {districtPower,initialStorage} from './district-power.js';
 import {installFeeder} from './feeder.js';
@@ -21,15 +24,15 @@ const set=(el,value)=>{if(el.textContent!==value)el.textContent=value;};
 const controlKeys=['island','clouds','ev','windPilot','recharge'];
 const keyId=k=>k==='windPilot'?'power-wind':'power-'+k;
 const stop=()=>ENERGY_STOPS.find(s=>s.id===$('grid-stop').value);
-const location=()=>towns.find(s=>s[0]===$('town-stop').value);
+const location=()=>towns.find(s=>s[0]===$('town-stop').value)??['custom','Map point'];
 const numHome=()=>Number($('town-stop').value);
-const homeSelected=()=>Number.isInteger(numHome());
+const homeSelected=()=>/^[0-3]$/.test($('town-stop').value);
 const isDistrict=k=>k==='grid'||k==='new-albany';
 
 // Independent coordinate frames. Keep the proposal outside both the campus
 // camera frustum and its shadow volume, with no implied campus parcel location.
 const OFFSET=16000;
-export function districtView({scene,camera,controls,infrastructure,getPhase,invalidate,onChange,prepareGeometry}){
+export function districtView({scene,camera,controls,infrastructure,getPhase,invalidate,onChange,prepareGeometry,reframe}){
  const equipment=createEnergyInfrastructure(infrastructure);
  scene.add(equipment.root);
  let active=null,city=null,loading=false,loadError=false,homes=null,homeTask,feeder;
@@ -42,8 +45,160 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
  const places=$('grid-places'),ledger=$('power-ledger'),meter=$('flow-meter');
  $('grid-stop').replaceChildren(...ENERGY_STOPS.map(s=>new Option(s.title,s.id)));
  $('town-stop').replaceChildren(...towns.map(([id,name])=>new Option(name,id)));
- const place=new URLSearchParams(window.location.search).get('place');
+ const params=new URLSearchParams(window.location.search);
+ const place=params.get('place');
+ let enterOnLoad=params.get('walk')==='1'&&params.get('view')==='new-albany'&&/^[0-3]$/.test(place);
+ let custom=null,walker=null,interior=null,request=0,roamed=false;
+ const panel=$('field-panel'),guide=$('town-guide'),entry=$('enter-home'),pins=$('home-pins');
+ const updateImpact=bindHomeImpact($('town-impact'));
+ const homeName=i=>towns.find(t=>t[0]===String(i))[1].split(' · ')[1];
+ const anchor=new Vector3();
+ const labels=Array.from({length:4},(_,i)=>{
+  const b=document.createElement('button');
+  b.textContent=homeName(i);b.setAttribute('aria-label','Inspect '+homeName(i));
+  b.onclick=()=>visit(String(i));
+  pins.append(b);return b;
+ });
+ function savePlace(){
+  const url=new URL(window.location.href);
+  url.searchParams.delete('mapPoint');
+  if(active==='new-albany'){
+   url.searchParams.set('place',location()[0]);
+   if(location()[0]==='custom'&&custom)url.searchParams.set('mapPoint',custom.x.toFixed(2)+','+custom.z.toFixed(2));
+   if(walker)url.searchParams.set('walk','1');else url.searchParams.delete('walk');
+  }else{
+   url.searchParams.delete('place');url.searchParams.delete('walk');
+  }
+  if(url.href!==window.location.href)history.replaceState(history.state,'',url);
+ }
+ function explore(on){
+  panel.toggleAttribute('data-explore',on);
+  $('town-meter').setAttribute('aria-expanded',String(!on));
+  $('town-meter').textContent=on?'Impact':'Explore';
+  panel.scrollTop=0;invalidate();
+ }
+ $('town-meter').onclick=()=>{
+  const open=panel.hasAttribute('data-explore');
+  explore(!open);townControls();
+  if(open){
+   const comparison=$('town-impact');
+   comparison.firstElementChild.open=true;
+   if(comparison.getBoundingClientRect().bottom>panel.getBoundingClientRect().bottom)
+    panel.scrollTop+=comparison.getBoundingClientRect().top-panel.getBoundingClientRect().top-50;
+  }
+ };
+ function townControls(){
+  const town=active==='new-albany';
+  $('town-actions').hidden=$('town-impact').hidden=!town;
+  guide.hidden=!town||(!panel.hasAttribute('data-explore')&&!!city);
+  entry.hidden=!town||!homeSelected();
+  entry.disabled=!city;
+  $('town-homes').hidden=homeSelected();
+  pins.hidden=!town||!!walker||location()[0]!=='homes'||!city;
+  if(!town)return;
+  if(!city)guide.textContent=loadError?'Town unavailable. Select Recenter to retry.':'Loading New Albany…';
+  else if(homeSelected())guide.textContent=homeName(numHome())+' · '+(numHome()<2?'One level':'Two levels')+' · '+state.homes.dwellings[numHome()].solarKWp+' kWp solar. Select Impact for energy use.';
+  else guide.textContent=location()[0]==='homes'?'Select a house or its name to go inside.':'Drag to orbit. Use two fingers or right-drag to pan. Pinch or scroll to zoom.';
+ }
+ function leave(){
+  request++;
+  walker?.dispose();walker=null;
+  interior?.dispose();interior=null;
+  townControls();savePlace();invalidate();
+ }
+ async function enter(){
+  if(!city||walker||active!=='new-albany'||!homeSelected())return;
+  const ticket=++request,index=numHome(),width=innerWidth,height=innerHeight;
+  entry.disabled=true;entry.textContent='Opening…';
+  try{
+   const [{createHomeInterior},{startHomeWalk}]=await Promise.all([
+    import('./home-interior.js'),import('./home-walk.js')
+   ]);
+   if(ticket!==request)return;
+   interior=createHomeInterior(index,homes[index]);
+   prepareGeometry(interior.group);
+   walker=startHomeWalk({camera,controls,interior,name:homeName(index),dwelling:state.homes.dwellings[index],invalidate,onExit(){
+    leave();reframe();
+    if(!roamed&&(innerWidth!==width||innerHeight!==height))aim();
+    entry.focus({preventScroll:true});
+   }});
+   pins.hidden=true;savePlace();invalidate();
+  }catch(error){
+   if(ticket!==request)return;
+   console.error('Home walkthrough unavailable',error);leave();
+   guide.hidden=false;guide.textContent='This home could not open. Select Enter home to retry.';
+  }finally{
+   entry.textContent='Enter home';entry.disabled=false;
+  }
+ }
+ entry.onclick=enter;
+ $('town-homes').onclick=()=>visit('homes');
+ function visit(id,point,{explore:quiet=panel.hasAttribute('data-explore')}={}){
+  if(active!=='new-albany'||walker)return;
+  if(id==='custom'){
+   if(!Number.isFinite(point?.x)||!Number.isFinite(point?.z))return;
+   custom={x:MathUtils.clamp(point.x,-853,853),z:MathUtils.clamp(point.z,-777,777)};
+   if(!$('town-stop').querySelector('[value=custom]'))$('town-stop').add(new Option('Map point','custom'));
+  }else if(!towns.some(t=>t[0]===id))return;
+  request++;enterOnLoad=false;
+  $('town-stop').value=id;
+  explore(quiet);townControls();savePlace();
+  showPlace();onChange();invalidate();
+  (homeSelected()&&city?entry:$('town-stop')).focus({preventScroll:true});
+ }
+ function pick(ray){
+  if(!city||walker||active!=='new-albany')return;
+  // Pick actual lot geometry, including carports and driveways. Skip hidden
+  // surfaces and ignore the independently cloned prototypes at CF-17.
+  for(const hit of ray.intersectObjects(homes,true)){
+   let part=hit.object;
+   while(part&&part.visible&&part.parent!==city.group)part=part.parent;
+   const index=homes.indexOf(part);
+   if(index<0||!part.visible)continue;
+   if(homeSelected()&&index===numHome())enter();
+   else visit(String(index));
+   break;
+  }
+ }
+ function projectHomes(){
+  if(pins.hidden)return;
+  const rect=panel.getBoundingClientRect(),top=$('field-tabs').getBoundingClientRect().bottom;
+  const occupied=[];
+  for(const [i,b] of labels.entries()){
+   anchor.set(0,i<2?4.7:7.6,0).applyMatrix4(homes[i].matrixWorld).project(camera);
+   const x=(1+anchor.x)*innerWidth/2,y=(1-anchor.y)*innerHeight/2-12;
+   b.hidden=anchor.z< -1||anchor.z>1||x<37||x>innerWidth-37||y<top+45||y>innerHeight||
+     (x<rect.right+38&&x>rect.left-38&&y>rect.top)||
+     occupied.some(([a,h])=>Math.abs(x-a)<78&&Math.abs(y-h)<48);
+   if(!b.hidden){
+    b.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-100%)';
+    occupied.push([x,y]);
+   }
+  }
+ }
+ controls.addEventListener('start',()=>{if(active==='new-albany'&&city)roamed=true;});
+ function boundCamera(){
+  if(!city||active!=='new-albany'||!roamed||walker)return;
+  const t=controls.target,p=camera.position;
+  const x=MathUtils.clamp(t.x-OFFSET,-853,853),z=MathUtils.clamp(t.z,-777,777);
+  const ground=city.heightAt(x,z);
+  const y=MathUtils.clamp(t.y,ground+.2,ground+45);
+  p.x+=OFFSET+x-t.x;p.z+=z-t.z;p.y+=y-t.y;
+  t.set(OFFSET+x,y,z);
+  const floor=city.heightAt(p.x-OFFSET,p.z)+1.4;
+  if(p.y<floor){p.y=floor;camera.lookAt(t);}
+ }
+
  if(towns.some(([id])=>id===place))$('town-stop').value=place;
+ if(place==='custom'&&params.has('mapPoint')){
+  const values=params.get('mapPoint').split(',').map(Number);
+  const [x,z]=values;
+  if(values.length===2&&Math.abs(x)<=853&&Math.abs(z)<=777){
+   custom={x,z};
+   $('town-stop').add(new Option('Map point','custom'));
+   $('town-stop').value='custom';
+  }
+ }
  function calculate(){
   lastPhase=getPhase();
   state=districtPower({...options,phase:lastPhase},storage);
@@ -69,14 +224,18 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
  };
  $('power-next').onclick=()=>{storage=state.next;refresh();};
  function aim(){
-  if(!isDistrict(active))return;
+  if(!isDistrict(active)||walker)return;
+  roamed=false;
   let position,target,offset=0;
   if(active==='grid'){
    ({position,target}=stop());
   }else{
    if(!city)return;
    offset=OFFSET;
-   if(homeSelected()){
+   if(location()[0]==='custom'&&custom){
+    const {x,z}=custom,y=city.heightAt(x,z);
+    position=[x+28,y+85,z+74];target=[x,y+2,z];
+   }else if(homeSelected()){
     const {x,z,rotation}=city.lots[numHome()];
     const a=rotation+.46;
     position=[x+Math.sin(a)*23,10.8,z+Math.cos(a)*23];target=[x,2.4,z+1];
@@ -118,11 +277,12 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   if(!town)aim();
   if(!town&&(active!=='grid'||stop().id!=='yard'))return;
   if(loading)return;
-  loading=true;loadError=false;onChange();
+  loading=true;loadError=false;townControls();onChange();
   try{
    if(town&&!city){
     const [mod,designs]=await Promise.all([import('./new-albany.js'),prototypes()]);
     const district=await mod.createNewAlbany(invalidate);
+    partitionTown(district.group);
     feeder=installFeeder(district.group,district.lots,designs);
     prepareGeometry(district.group);
     district.group.position.x+=OFFSET;
@@ -133,17 +293,24 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   }catch(error){
    loadError=true;console.warn('Neighborhood detail unavailable',error);
   }finally{
-   loading=false;onChange();invalidate();
+   loading=false;townControls();onChange();invalidate();
+   if(active==='new-albany'&&city&&enterOnLoad){enterOnLoad=false;enter();}
    if(!town&&active==='new-albany'&&!city&&!loadError)showPlace();
   }
  }
  for(const id of ['grid-stop','town-stop','place-reset']){
   $(id)[id==='place-reset'?'onclick':'onchange']=()=>{
+   if(id==='town-stop'){visit(location()[0],custom);return;}
    showPlace();onChange();invalidate();
   };
  }
  function select(kind){
+  if(active==='new-albany'){enterOnLoad=false;leave();roamed=false;}
+  const wasTown=active==='new-albany';
   active=kind;
+  controls.screenSpacePanning=kind!=='new-albany';
+  explore(false);townControls();
+  if(wasTown||kind==='new-albany')savePlace();
   const visible=isDistrict(kind);
   $('field-panel').toggleAttribute('data-district',visible);
   $('power-controls').hidden=places.hidden=meter.hidden=!visible;
@@ -187,6 +354,7 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   meter.firstElementChild.style.background='linear-gradient(to right,#00d9b5 '+pct(soc)+',#354056 '+pct(soc)+')';
   balance();
   if(town){
+   updateImpact(state,d?numHome():null);
    const flow=d?d.exchangeKW:h.feederKW,unserved=d?d.unservedKW:h.unservedKW;
    metric(0,'Rooftop PV',kw(d?d.pv:h.pvKW));metric(1,'Demand',kw(d?d.demand:h.demandKW));
    metric(2,unserved>0?'Unserved':Math.abs(flow)<.001?'Balanced':flow<0?'To campus':'From campus',kw(unserved||flow));
@@ -210,11 +378,15 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   return stop().note;
  }
  return {
-  select,readout,aim,
+  select,readout,aim,visit,pick,boundCamera,projectHomes,
+  get walking(){return !!walker;},
+  get mapTarget(){return active==='new-albany'&&city?{x:controls.target.x-OFFSET,z:controls.target.z}:null;},
+  get roamed(){return roamed;},
   get active(){return isDistrict(active);},
   get city(){return active==='new-albany'&&!!city;},
   get state(){return state;},
-  update(t){
+  update(t,dt){
+   walker?.update(dt);
    if(getPhase()!==lastPhase){calculate();onChange();}
    if(proxy){
     const near=camera.position.distanceToSquared(yard.position)<(nearYard?245:210)**2;
@@ -231,10 +403,11 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
      }
     }
    }
-   equipment.update(t,state);
+   equipment.root.visible=!city?.group.visible;
+   if(equipment.root.visible)equipment.update(t,state);
    if(city?.group.visible){
-    city.update(t,camera.position,lastPhase);
-    feeder(t,state,location()[0]==='homes'||homeSelected());
+    city.update(t,camera.position,lastPhase,camera);
+    feeder(t,state,!walker&&(location()[0]==='homes'||homeSelected()));
    }
   }
  };
