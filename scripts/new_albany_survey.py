@@ -5,6 +5,7 @@ Downloads GIS and point tiles only on rebuild. Cache goes under a specified temp
 directory. See docs/new-albany.md for provenance and reconstruction limits.
 """
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 from pathlib import Path
 import os
@@ -156,7 +157,82 @@ def survey(tiles):
     return h, dem, surface, float(pad)
 
 
-def roof(geom, measured, surface, ground, pad, tiles, image):
+def photo_profile(identifier, geom, peak):
+    """Manual ridge traces from July 2025 Franklin County orthophotography.
+    County height fixes the peak. Relative wing/eave heights are estimates.
+    Keep the original projected footprint on the geometry's outer ring.
+    """
+    outlines = {452926:'c6949892b231b556',456607:'501145b72ebfb705',
+                468379:'3ed189d388cd1220',469588:'87b8e1cab4eebc71'}
+    if identifier not in outlines:
+        return None
+    corners = np.asarray(geom.exterior.coords)[:-1]
+    # The ridge traces below reference specific perimeter vertices in order.
+    digest = hashlib.sha256(np.rint(corners*10).astype('<i4').tobytes()).hexdigest()
+    if digest[:16] != outlines[identifier]:
+        raise ValueError(f'County perimeter changed, review ridge trace for {identifier}')
+    if identifier == 468379:
+        # Low stepped structure facing the ball diamond, not an enclosed shed.
+        # Traverse each row from its front to the back, including riser faces.
+        coords, faces = [], []
+        for row in range(5):
+            for side in range(2):
+                a = (row+side)/5
+                for i in [0,1]:
+                    x,z = corners[i]*(1-a)+corners[3-i]*a
+                    coords.append([x,z,peak*(row+1)/5])
+                if len(coords)>2:
+                    i = len(coords)-4
+                    faces.extend([i,i+1,i+2,i+1,i+3,i+2])
+        ring = list(range(1,20,2))+list(range(18,-1,-2))
+        return [np.rint(np.asarray(coords)*10).astype(int).ravel().tolist(),
+                faces,[ring],False,[176,175,164]]
+    if identifier == 452926:
+        # Main hip, narrow link, lower eastern wing and detached-height end bay.
+        levels = [6.4]*11+[4.1]*5+[4.6]*2+[3.2]*8+[4.6]*2+[6.4]
+        ridges = [(-213.7,548.7,peak),(-210.2,550.9,peak),
+                  (-203.3,551.6,5.9),(-194.3,551.7,8.6),(-189.8,553.0,8.6),
+                  (-181.7,547.9,5.4),(-179.2,548.6,5.4)]
+        panels = [[*range(6),29],[5,6,7,8,9,10,30,29],[10,11,31,30],
+                  [0,29,30,31,28],[11,12,13,14,15,31],[31,15,27,28],
+                  [15,16,33,32],[16,17,25,33],[25,26,32,33],[26,27,15,32],
+                  [17,18,19,20,21,22,35,34,25],[22,23,35],
+                  [23,24,34,35],[24,25,34]]
+        tone = [82,83,82]
+    elif identifier == 456607:
+        # Upper central hip with flanking wings, south return and service bay.
+        levels = [6.3]*2+[7.2]*3+[3.4]*3+[6.3]*6
+        ridges = [(-861.7,288.5,peak),(-862.1,295.4,peak),
+                  (-851.0,289.0,9.6),(-851.5,297.5,9.6),
+                  (-871.2,293.0,6.5),(-871.5,298.0,6.5),(-858.3,302.6,5.7)]
+        panels = [[2,3,14],[3,4,15,14],[4,5,18,19,15],[5,6,19,18],
+                  [6,7,20,19],[7,8,20],[8,15,19,20],[1,2,14,15,8,17,16],
+                  [0,1,16],[0,16,17,9,10,11,12,13],[8,9,17]]
+        tone = [125,125,122]
+    elif identifier == 469588:
+        levels = [2.1]*4
+        ridges = [(-91.5,-683.2,peak),(-91.6,-682.2,peak)]
+        panels = [[0,1,4],[1,2,5,4],[2,3,5],[3,0,4,5]]
+        tone = [145,133,116]
+    points = np.vstack((np.column_stack((corners,levels)),ridges))
+    lookup = {tuple(p):i for i,p in enumerate(points[:,:2])}
+    faces = []
+    patches = []
+    for indices in panels:
+        patch = sh.Polygon(points[indices,:2])
+        if not patch.is_valid:
+            raise ValueError(f'Invalid roof panel {identifier} {indices}')
+        patches.append(patch)
+        for tri in sh.get_parts(sh.constrained_delaunay_triangles(patch)):
+            faces.extend(lookup[p] for p in tri.exterior.coords[:-1])
+    if (abs(sum(p.area for p in patches)-geom.area)>.001 or
+            sh.union_all(patches).symmetric_difference(geom).area>.001):
+        raise ValueError(f'Overlapping roof panels on {identifier}')
+    return [np.rint(points*10).astype(int).ravel().tolist(),faces,
+            [list(range(len(corners)))],False,tone]
+
+
+def roof(identifier, geom, measured, surface, ground, pad, tiles, image):
     # Subdivide constrained triangles along shared edges to keep the survey's
     # concave footprints, inner courts and measured roof relief watertight.
     x0,z0,x1,z1 = map(round,geom.bounds)
@@ -173,6 +249,10 @@ def roof(geom, measured, surface, ground, pad, tiles, image):
         if pts is not None:
             tree = cKDTree(pts[:,:2])
             values = pts[:,2]
+    if tree is None:
+        profile = photo_profile(identifier,geom,measured)
+        if profile is not None:
+            return profile
     # Sample inside the outline, away from eaves. Keep colours neutral in
     # dense shade or where late-season foliage has covered the actual roof.
     rows = np.floor((z[ok]/DEPTH+.5)*image.shape[0]).astype(int)
@@ -244,9 +324,10 @@ def build():
         geom = g.simplify(.25).buffer(0)
         if geom.geom_type!='Polygon': raise RuntimeError(row['id'])
         footprints.append(geom)
-        height = max(2.4,min((row['properties']['Roof_Height'] or 10)*.3048,40))
+        minimum = 0 if row['id']==468379 else 2.4  # Field seating is lower than a storey.
+        height = max(minimum,min((row['properties']['Roof_Height'] or 10)*.3048,40))
         ground = float(h([geom.centroid.x],[geom.centroid.y])[0])
-        buildings.append([row['id'],round(ground*10),round(height*10),*roof(geom,height,surface,ground,pad,tiles,image)])
+        buildings.append([row['id'],round(ground*10),round(height*10),*roof(row['id'],geom,height,surface,ground,pad,tiles,image)])
     # Find distinct canopy maxima separated by at least 6 m. Exclude buildings,
     # the concept site, and tall outliers with no leaf mass in adjacent cells.
     zz,xx = np.mgrid[-777:778,-853:854]

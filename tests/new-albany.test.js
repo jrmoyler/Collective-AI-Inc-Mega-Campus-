@@ -55,7 +55,7 @@ test('New Albany proposed lots lie on the grade and city batches have finite bou
   }
 });
 
-test('Roof detail separates dense point recovery, inferred hips and registered imagery',()=>{
+test('Roof detail separates dense point recovery, photo-traced profiles and registered imagery',()=>{
   const inferred=survey.buildings.filter(r=>!r[6]);
   assert.deepEqual(inferred.map(r=>r[0]).sort(),[452926,456607,468379,469588]);
   for(const [id,,height,coords] of inferred){
@@ -64,7 +64,23 @@ test('Roof detail separates dense point recovery, inferred hips and registered i
     assert.ok(Math.min(...profile)<height,id);
   }
   const sampled=survey.buildings.filter(r=>r[7]);
-  assert.equal(sampled.length,631);
+  assert.equal(sampled.length,633);
+  // July 2025 imagery shows lower wings beside each tall main ridge.
+  for(const id of [452926,456607]){
+    const [,,peak,coords,,,lidar,tone]=inferred.find(row=>row[0]===id);
+    assert.equal(lidar,false);
+    assert.ok(tone);
+    const levels=coords.filter((_,i)=>i%3===2);
+    assert.ok(new Set(levels).size>=6);
+    assert.equal(levels.filter(h=>h===peak).length,2);
+    assert.ok(Math.min(...levels)<peak*.3);
+  }
+  const [,,peak,stand]=inferred.find(row=>row[0]===468379);
+  assert.equal(peak,16);
+  const rows=stand.filter((_,i)=>i%3===2);
+  assert.deepEqual([...new Set(rows)],[3,6,10,13,16]);
+  const shed=inferred.find(row=>row[0]===469588);
+  assert.deepEqual(shed[3].filter((_,i)=>i%3===2),[21,21,21,21,31,31]);
   for(const row of sampled){
     assert.equal(row[7].length,3);
     assert.ok(row[7].every(v=>Number.isInteger(v)&&v>=65&&v<=215));

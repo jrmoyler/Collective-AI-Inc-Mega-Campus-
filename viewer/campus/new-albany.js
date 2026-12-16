@@ -1,8 +1,12 @@
 // WGS84 centre 40.083 N, 82.810 W. Local axes +X east, +Y up, +Z south.
 // Geometry provenance, regeneration and approximations: docs/new-albany.md.
 import * as T from 'three';
+import {groundFinish,waterfront,publicRealm,streamAxis} from './village-ground.js';
+import {addStreets,roadRoutes,walkRoutes,plantingAxes} from './village-streets.js';
+import {addLife,addParkedCars} from './village-life.js';
 import survey from './new-albany.json' with {type:'json'};
-import {speciesTemplates,barkMaterial,botanicalMaterial,foliageAtlas} from './botanical.js';
+import {speciesTemplates,barkMaterial,botanicalMaterial} from './botanical.js';
+import {materials} from './geometry.js';
 
 const W=1706,D=1554, rows=survey.terrain.length-1, cols=survey.terrain[0].length-1;
 const homes=[[-160,424,-.35],[-135,432,-.23],[-110,437,-.15],[-85,440,-.09]];
@@ -35,6 +39,7 @@ function landscape(group,invalidate){
       mat.map=map;mat.color.set(0xf1f1e4);mat.needsUpdate=true;invalidate();
     });
   }
+  groundFinish(mat);
   mesh(group,'USGS ground surface · USDA NAIP land cover',terrain,mat,false);
   // Extend the edge elevations beneath county outlines that cross the tile
   // boundary. The second NAIP tile shares the survey centre and covers
@@ -80,6 +85,9 @@ function landscape(group,invalidate){
       const steps=Math.ceil(Math.hypot(dx,dz)/5);
       for(let k=0;k<steps;k++){
         const a=x+dx*k/steps,b=z+dz*k/steps,c=x+dx*(k+1)/steps,d=z+dz*(k+1)/steps;
+        // The core has surveyed, fully modeled corridors. Retaining the
+        // survey strokes there draws old car-park islands across live lanes.
+        if(type!=='creek'&&a>-550&&a<20&&b>-140&&b<520)continue;
         // No stream ribbon on the bridge deck.
         if(type==='creek'&&a>-225&&a<-202&&b>34&&b<80)continue;
         geometry.beam(a,heightAt(a,b)+y,b,c,heightAt(c,d)+y,d,width,y*1.25,color);
@@ -204,32 +212,194 @@ function spans(coords,ring){
   return runs;
 }
 
+// A repeatable 4 m field of staggered slate with overlap shadows. UVs follow
+// the longest wall of each building instead of the arbitrary triangulation.
+function slates(){
+  const size=256,texels=new Uint8Array(size*size*4);
+  let seed=731;
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(y*size+x)*4,row=y>>4,dx=(x+16*(row%2))%size,course=y%16;
+    seed=(1664525*seed+1013904223)>>>0;
+    const tint=((dx>>5)*11+row*5)%17;
+    const seam=dx%32===0?39:course===0?56:course===1?25:0;
+    const value=199+tint+(seed>>>28)+course-seam;
+    texels.set([value,value,value,255],i);
+  }
+  const map=new T.DataTexture(texels,size,size);
+  map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.anisotropy=4;map.generateMipmaps=true;map.needsUpdate=true;
+  return map;
+}
+
+// Large windows have a separate, reflective insert behind the projecting
+// surrounds. Keep occupied rooms on the same lighting cycle as campus windows.
+function windowBatch(group){
+  const panes=[[],[]],o=new T.Object3D();
+  function add(x,y,z,width,height,yaw,lit,shade){
+    o.position.set(x,y,z);o.scale.set(width,height,1);o.rotation.set(0,yaw,0);
+    o.updateMatrix();panes[Number(lit)].push([o.matrix.clone(),shade]);
+  }
+  function draw(){
+    const geometry=new T.PlaneGeometry();
+    const paneColors=[];
+    for(const y of [1,1,.54,.54])paneColors.push(y,y,y);
+    geometry.setAttribute('color',new T.Float32BufferAttribute(paneColors,3));
+    for(const [lit,items] of panes.entries()){
+      const material=new T.MeshStandardMaterial({
+        color:lit?0x8b785c:0x425c6e,metalness:.26,roughness:.19,
+        emissive:lit?0xffbf6d:0,envMapIntensity:.55,vertexColors:true
+      });
+      const batch=new T.InstancedMesh(geometry,material,items.length);
+      batch.name=lit?'Village · occupied rooms':'Village · sash glass';
+      if(lit)batch.onBeforeRender=()=>{material.emissiveIntensity=materials.warmWin.emissiveIntensity*.52;};
+      items.forEach(([matrix,shade],i)=>{
+        batch.setMatrixAt(i,matrix);batch.setColorAt(i,new T.Color().setScalar(shade));
+      });
+      batch.receiveShadow=true;group.add(batch);
+    }
+  }
+  return {add,draw};
+}
+
+// County exterior rings wind clockwise in X/Z. Local +Z of each bay points
+// into the street. Resolve each centre along its survey edge so the trim
+// follows the rounded decimetre coordinates rather than drifting off the wall.
+function bayDetails(joinery,glassBatch,run,bays,base,pitch,floors,door,market,id,style){
+  const width=run.len/bays;
+  if(width<1.65||pitch<2.15)return;
+  for(let i=0;i<bays;i++){
+    const centre=(i+.5)*width;
+    const e=run.edges.find(edge=>edge.start+edge.len>=centre);
+    const dx=(e.xx-e.x)/e.len,dz=(e.zz-e.z)/e.len,yaw=-e.angle;
+    const x=e.x+dx*(centre-e.start),z=e.z+dz*(centre-e.start);
+    const count=Math.min(floors,Math.floor((Math.min(e.y,e.yy)+.00001)/pitch));
+    const seed=Math.abs(Math.round(x*23+z*43)+id);
+    function piece(u,y,out,w,h,d,color){
+      joinery.add(x+dx*u-dz*out,base+y,z+dz*u+dx*out,w,h,d,color,yaw);
+    }
+    for(let floor=0;floor<count;floor++){
+      const sill=floor*pitch;
+      const entry=!floor&&door&&i===Math.floor(bays/2);
+      const store=!floor&&market&&run.len>4&&!entry;
+      const w=width*(store ? .90:.43);
+      const lo=sill+pitch*(store ? .11:.225),hi=sill+pitch*(store ? .85:.816);
+      const frame=store?0x263431:0xe4ddce;
+      const end=entry?sill:lo;
+      const mid=(end+hi)/2,h=hi-end;
+      for(const sign of [-1,1])
+        piece(sign*(w/2+.045),mid,.058,.095,h,.24,frame);
+      piece(0,hi+.066,.085,w+.34,.143,.36,stone);
+      if(entry){
+        // Recessed double door with the atlas hardware visible between jambs.
+        piece(0,hi+.24,.45,w+.61,.20,1.08,0x314343);
+        piece(0,hi+.13,.95,w+.61,.047,.086,0xb59555);
+        continue;
+      }
+      piece(0,lo-.055,.108,w+.29,.12,.39,stone);
+      const lit=(seed+floor*5)%11<(store?7:3);
+      glassBatch.add(x-dz*.071,base+mid,z+dx*.071,w,h,yaw,lit,.69+.10*((seed+floor)%5));
+      piece(0,mid,.108,.046,h,.074,frame);
+      piece(0,store?hi-h*.23:mid,.119,w,.054,.074,frame);
+      if(store){
+        // Project the shade out above the walk, leaving a clear entry gap.
+        const fabric=[0x284c42,0x254152,0x783e33,0x293b37][(id+Math.floor(i/3))%4];
+        piece(0,hi+.052,.66,width-.084,.129,1.37,fabric);
+        piece(0,hi-.08,1.32,width-.084,.193,.09,fabric);
+        piece(0,hi-.19,1.32,width-.084,.03,.094,0xead9b8);
+        for(const sign of [-1,1])piece(sign*w*.26,mid,.104,.058,h,.085,frame);
+      }else if(style===3){
+        for(const sign of [-1,1])piece(sign*w*.75,mid,.05,w*.274,h+.07,.17,0x36483d);
+      }
+    }
+  }
+}
+
+// Soft contact at wall bases keeps buildings grounded when the directional
+// shadow map covers an entire district. The outer edge fades to zero alpha.
+function footing(group){
+  const p=[],c=[],indices=[];
+  function edge({x,z,xx,zz,len}){
+    const n=p.length/3;
+    for(const [a,b] of [[x,z],[xx,zz]])for(const d of [-.035,.43,1.65]){
+      const u=a-(zz-z)*d/len,v=b+(xx-x)*d/len;
+      p.push(u,heightAt(u,v)+.212,v);
+      c.push(.065,.056,.044,d<0 ? .51 : d<1 ? .23 : 0);
+    }
+    for(let i=n;i<n+2;i++)indices.push(i,i+1,i+3,i+3,i+1,i+4);
+  }
+  function draw(){
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(p,3));
+    geo.setAttribute('color',new T.Float32BufferAttribute(c,4));
+    geo.setIndex(indices);
+    mesh(group,'Village · foundation contact',geo,
+      new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false}),false);
+  }
+  return {edge,draw};
+}
+
+// Inferred service stacks sit on broad, nearly level roof facets. Position
+// each stack at the incenter so its flashing fits within one measured face.
+function serviceStacks(batch,coords,faces,base,axis){
+  const used=[];
+  const distance=(i,j)=>Math.hypot(coords[i]-coords[j],coords[i+1]-coords[j+1])*.1;
+  for(let t=0;t<faces.length&&used.length<3;t+=3){
+    const a=faces[t]*3,b=faces[t+1]*3,c=faces[t+2]*3;
+    const high=Math.max(coords[a+2],coords[b+2],coords[c+2]);
+    if(high-Math.min(coords[a+2],coords[b+2],coords[c+2])>4)continue;
+    const u=distance(b,c),v=distance(c,a),w=distance(a,b),sum=u+v+w;
+    const twiceArea=Math.abs((coords[b]-coords[a])*(coords[c+1]-coords[a+1])-
+      (coords[c]-coords[a])*(coords[b+1]-coords[a+1]))*.01;
+    if(!sum||twiceArea/sum<.92)continue;
+    const weighted=k=>(u*coords[a+k]+v*coords[b+k]+w*coords[c+k])/(10*sum);
+    const x=weighted(0),z=weighted(1),y=base+high*.1;
+    if(used.some(([ox,oz])=>Math.hypot(x-ox,z-oz)<15))continue;
+    used.push([x,z]);
+    batch.add(x,y-.17,z,1.42,.49,1.1,0x393e3f,-axis);
+    batch.add(x,y+.32,z,1.21,.72,.90,0x989185,-axis);
+    batch.add(x,y+.71,z,1.31,.084,1,0x575954,-axis);
+    for(let j=-2;j<=2;j++)batch.add(x-j*.16*Math.sin(axis),y+.764,z+j*.16*Math.cos(axis),1.16,.028,.066,0x999991,-axis);
+  }
+}
+
 function buildings(group){
   const rp=[],ri=[],rc=[],wp=[],wi=[],wc=[],uv=[];
   const slate=[0x585a5b,0x4c5055,0x7c7972,0x616669,0x716d62];
-  const trim=blocks(group);
+  const trim=blocks(group),joinery=blocks(group),glassBatch=windowBatch(group),contact=footing(group);
+  const roofUV=[];
   for(const [id,datum,,coords,triangles,rings,,tone] of survey.buildings){
     const base=datum/10,start=rp.length/3;
     const landmark=[459313,461448,461403].includes(id);
     const style=landmark?0:[0,1,0,3,2,1][id%6];
     const roof=new T.Color(slate[id%slate.length]);
     if(tone)roof.lerp(new T.Color().setRGB(...tone.map(c=>c/255),T.SRGBColorSpace),.68);
-    if(id===461403)roof.set(0xdcd8c8);
+    if(id===461403)roof.set(0xede8d9);
+    const outside=spans(coords,rings[0]);
+    const axis=outside.reduce((a,b)=>a.len>b.len?a:b).angle;
+    const co=Math.cos(axis),si=Math.sin(axis);
     for(let i=0;i<coords.length;i+=3){
       rp.push(coords[i]/10,base+coords[i+2]/10,coords[i+1]/10);
       rc.push(roof.r,roof.g,roof.b);
+      roofUV.push((coords[i]*co+coords[i+1]*si)/40,(coords[i+1]*co-coords[i]*si)/40);
     }
     for(const t of triangles)ri.push(start+t);
     const eaves=rings[0].map(i=>coords[i*3+2]/10).sort((a,b)=>a-b);
     const eave=eaves[Math.floor(eaves.length*.25)];
     const floors=clamp(Math.round(eave/3.48),1,5),pitch=eave/floors;
     const market=[457521,457253,458172,457541,456576].includes(id);
+    if(!landmark&&eave>6&&Math.hypot(coords[0]/10+321,coords[1]/10-170)<325)
+      serviceStacks(trim,coords,triangles,base,axis);
     for(const [side,ring] of rings.entries()){
-      const runs=spans(coords,ring);
+      const runs=side===0?outside:spans(coords,ring);
       const front=side===0&&!landmark?runs.reduce((best,r)=>!best||r.len>best.len?r:best,null):null;
       for(const run of runs){
         const bays=Math.max(1,Math.round(run.len/3.6));
         const door=run===front&&run.len>3&&eave>=2.4;
+        const first=run.edges[0];
+        const near=side===0&&(market||landmark||Math.hypot(first.x+321,first.z-170)<218);
+        if(near)bayDetails(joinery,glassBatch,run,bays,base,pitch,floors,door,market,id,style);
+        if(side===0)for(const edge of run.edges)contact.edge(edge);
         for(const {x,z,y,xx,zz,yy,len,start:s} of run.edges){
           const low=Math.min(-.4,heightAt(x,z)-base-.4,heightAt(xx,zz)-base-.4);
           const u=s*bays/run.len,v=(s+len)*bays/run.len;
@@ -243,7 +413,9 @@ function buildings(group){
             wi.push(n,n+1,n+2,n,n+2,n+3);
             uv.push(first,t,last,t,last,b,first,b);
             const light=kind==='blank'&&bottom<0 ? .55 : 1;
-            for(let j=0;j<4;j++)wc.push(light,light,light);
+            const top=kind==='blank' ? .94 : 1;
+            const foot=bottom>0 ? .96 : bottom===0 ? .72 : .46;
+            for(const k of [foot,foot,top,top])wc.push(light*k,light*k,light*k);
           }
           panel(low,0,0,'blank');
           const count=Math.min(floors,Math.floor((Math.min(y,yy)+.00001)/pitch));
@@ -262,9 +434,9 @@ function buildings(group){
             trim.beam(x,base+y,z,xx,base+yy,zz,.29,.22,stone);
             if((market||landmark)&&count>1)
               trim.beam(x,base+pitch,z,xx,base+pitch,zz,.26,.18,stone);
-            if(market&&run.len>4&&count){
-              trim.beam(x,base+pitch*.78,z,xx,base+pitch*.78,zz,1.65,.16,0x264440);
-              trim.beam(x,base+pitch*.72,z,xx,base+pitch*.72,zz,1.69,.18,0x1f3939);
+            if(near&&count){
+              trim.beam(x,base+.26,z,xx,base+.26,zz,.31,.36,0x9a8b74);
+              trim.beam(x,base+y-.19,z,xx,base+yy-.19,zz,.38,.148,0x6b655b);
             }
           }
         }
@@ -272,45 +444,117 @@ function buildings(group){
     }
   }
   for(const [name,points,indices,colors,map] of [
-    ['Village Center · surveyed roof relief',rp,ri,rc,null],
+    ['Village Center · surveyed roof relief',rp,ri,rc,slates()],
     ['Village Center · masonry and clapboard',wp,wi,wc,facade()]
   ]){
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    if(points===wp)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geo.setAttribute('uv',new T.Float32BufferAttribute(points===wp?uv:roofUV,2));
     geo.setIndex(indices);geo.computeVertexNormals();
     mesh(group,name,geo,new T.MeshStandardMaterial({vertexColors:true,map,side:T.DoubleSide,roughness:.82}));
   }
   trim.draw('Limestone parapets and cornices');
+  joinery.draw('Village · limestone reveals, storefronts and shades');
+  glassBatch.draw();contact.draw();
 }
 
 function grove(group){
-  const stations=[],close=[];
+  const wind=group.userData.villageWind={value:0};
+  const stations=[],close=[],mid=[],shade=[];
+  // Index nearby pavement and stream samples once. Canopy maxima often
+  // overhang a sidewalk or water. Move only their inferred stem locations.
+  const occupied=new Map();
+  const key=(x,z)=>Math.floor(x/20)*1000+Math.floor(z/20);
+  function cover(x,z,r){
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const id=key(x,z)+i*1000+j;
+      if(!occupied.has(id))occupied.set(id,[]);
+      occupied.get(id).push([x,z,r*r]);
+    }
+  }
+  for(const {points,radius} of plantingAxes)for(const [x,z] of points)cover(x,z,radius+.38);
+  const channel=streamAxis;
+  cover(-327.1,337.7,19.8);
+  for(let d=0;d<17;d++)cover(-435.4-.68*d,131.5+.87*d,3.7);
+  for(let i=1;i<channel.length;i++){
+    const [x,z]=channel[i-1],[u,v]=channel[i],n=Math.ceil(Math.hypot(u-x,v-z));
+    for(let j=0;j<=n;j++)cover(x+(u-x)*j/n,z+(v-z)*j/n,4.45);
+  }
+  function blocked(x,z){
+    return occupied.get(key(x,z))?.some(([u,v,r2])=>(x-u)**2+(z-v)**2<r2);
+  }
+  // A vacant sidewalk edge can be the back wall of a store. Reject
+  // candidate corrections inside (or touching) a surveyed footprint.
+  const buildingsByCell=new Map();
+  for(const [,,,coords,,rings] of survey.buildings){
+    const ring=rings[0].map(i=>[coords[i*3]/10,coords[i*3+1]/10]);
+    const xs=ring.map(v=>v[0]),zs=ring.map(v=>v[1]);
+    const maxX=Math.max(...xs)+1,maxZ=Math.max(...zs)+1;
+    for(let x=Math.min(...xs)-1;x<=maxX+20;x+=20){
+      for(let z=Math.min(...zs)-1;z<=maxZ+20;z+=20){
+        const k=key(x,z);
+        if(!buildingsByCell.has(k))buildingsByCell.set(k,[]);
+        buildingsByCell.get(k).push(ring);
+      }
+    }
+  }
+  function touchesBuilding(x,z){
+    return buildingsByCell.get(key(x,z))?.some(ring=>{
+      let inside=false;
+      for(let j=0;j<ring.length;j++){
+        const [u,v]=ring[j],[w,t]=ring[(j+1)%ring.length],dx=w-u,dz=t-v;
+        if((v>z)!==(t>z)&&x<u+dx*(z-v)/dz)inside=!inside;
+        const k=clamp(((x-u)*dx+(z-v)*dz)/(dx*dx+dz*dz||1),0,1);
+        if((x-u-k*dx)**2+(z-v-k*dz)**2<.81)return true;
+      }
+      return inside;
+    });
+  }
+  function verge(x,z){
+    if(!blocked(x,z))return [x,z];
+    for(let d=.65;d<=22;d+=.65)for(let j=0;j<16;j++){
+      const a=j*2.4+x,u=x+Math.cos(a)*d,v=z+Math.sin(a)*d;
+      if(v>=26&&v<=84&&Math.abs((u+222)*.908-(v-46)*.418)<4.2)continue;
+      if(!blocked(u,v)&&!touchesBuilding(u,v))return [u,v];
+    }
+    return [x,z];
+  }
   for(let i=0;i<survey.trees.length;i+=4){
     const x=survey.trees[i],z=survey.trees[i+1],h=survey.trees[i+3]/10;
     // A canopy peak may overhang the bridge. Keep the original survey
     // point, but anchor the inferred trunk clear of the walking surface.
     const offset=(x+222)*.908-(z-46)*.418;
-    const shift=z>=45&&z<=79&&Math.abs(offset)<4.2?(offset<0?-4.2:4.2)-offset:0;
-    const ax=x+.908*shift,az=z-.418*shift;
+    const shift=z>=26&&z<=84&&Math.abs(offset)<4.2?(offset<0?-4.2:4.2)-offset:0;
+    const [ax,az]=verge(x+.908*shift,z-.418*shift);
     const place=[ax,heightAt(ax,az),az,h,survey.crownRadii[i/4]/10];
-    if(Math.hypot(x+122,z-433)<125||Math.hypot(x+207,z-49)<70)close.push(place);
+    if(Math.hypot(x+122,z-433)<84||Math.hypot(x+210,z-56)<40||Math.hypot(x+441,z-145)<40)
+      close.push(place);
+    else if((x>-490&&x<-170&&z>110&&z<350)||(x>-270&&x<-70&&z>-84&&z<130)||Math.hypot(x+122,z-433)<125)
+      mid.push(place);
     else stations.push(place);
+    if(x>-585&&x<80&&z>-180&&z<545)shade.push(place);
   }
   // Proposed roadside saplings fill the graded verge without obscuring entries.
   for(const [x,z] of [[-183,414],[-174,430],[-151,437],[-96,452],[-71,450],[-61,426],[-152,405],[-110,408],[-81,412]]){
-    close.push([x,heightAt(x,z),z,5+Math.abs(x%5)]);
+    const h=5+Math.abs(x%5),place=[x,heightAt(x,z),z,h,.39*h];
+    close.push(place);shade.push(place);
   }
-  // Thin radial canopies use the campus foliage atlas in a distant LOD.
-  const leaves=new T.BufferGeometry(),pos=[],uvs=[],idx=[],light=[];
+
+  // Distant foliage uses two alternating tiers of inclined branch sprays,
+  // with a cap for aerial views. Bent normals catch light around the crown.
+  const leaves=new T.BufferGeometry(),pos=[],uvs=[],idx=[],light=[],normals=[];
+  const normal=new T.Vector3();
   for(let i=0;i<7;i++){
-    const a=i*Math.PI/3.5,ca=Math.cos(a),sa=Math.sin(a),r=i%2?.67:.49;
+    const angle=i*2.4,ca=Math.cos(angle),sa=Math.sin(angle),upper=i%2,cap=i===6;
     for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
-      const off=i===6?0:(i%2?-.27:.29);
-      pos.push(u*ca*r-sa*off,v*(.83+.08*Math.cos(i*4))+.16*ca,u*sa*r+ca*off);
-      uvs.push(u*.242+.25,v*.242+.25);
-      const t=.75+.42*v;
+      const off=cap?.73*v:.36+v*(upper?-.26:.24);
+      const x=u*ca*.77-sa*off,y=cap?.46+.11*v:.69*v+(upper?.29:-.24),z=u*sa*.77+ca*off;
+      pos.push(x,y,z);
+      normal.set(x,.68*y+.48,z).normalize();
+      normals.push(normal.x,normal.y,normal.z);
+      uvs.push(u*.242+.25,.25-v*.242);
+      const t=.93+.31*y;
       light.push(t,t,t);
     }
     const j=i*4;idx.push(j,j+1,j+2,j,j+2,j+3);
@@ -318,12 +562,13 @@ function grove(group){
   leaves.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   leaves.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
   leaves.setAttribute('color',new T.Float32BufferAttribute(light,3));
-  leaves.setIndex(idx);leaves.computeVertexNormals();
-  const canopyMaterial=new T.MeshStandardMaterial({roughness:.95,vertexColors:true,
-    side:T.DoubleSide,map:foliageAtlas(),alphaTest:.34});
+  leaves.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  leaves.setIndex(idx);
+  const canopyMaterial=botanicalMaterial('oak',wind);
+  canopyMaterial.alphaTest=.36;
   const woodMaterial=new T.MeshStandardMaterial({color:0x695039,roughness:.95});
-  const trunk=new T.CylinderGeometry(.008,.018,.5,4,1,true);
-  trunk.translate(0,.25,0);
+  const trunk=new T.CylinderGeometry(.008,.018,.54,4,1,true);
+  trunk.translate(0,.27,0);
   const batches=new Map();
   for(const s of stations){
     const key=Math.floor(s[0]/400)+','+Math.floor(s[2]/400);
@@ -331,6 +576,13 @@ function grove(group){
     batches.get(key).push(s);
   }
   const o=new T.Object3D(),tint=new T.Color();
+  // The campus leaf atlas is already deep green. Use linear tints so
+  // individual crowns range from honey locust to cooler blue-green.
+  const colors=[[1.76,1.39,.88],[1.38,1.44,1.36],[1.12,1.22,1.45],[1.94,1.55,.96],[1.04,1.06,1.02]];
+  function leafTint(x,z){
+    const k=Math.abs(Math.floor(x*27.1+z*11.17))%colors.length;
+    return tint.fromArray(colors[k]).multiplyScalar(1+.16*Math.sin(x+z*3.7));
+  }
   for(const batch of batches.values()){
     const m=new T.InstancedMesh(leaves,canopyMaterial,batch.length);
     const stems=new T.InstancedMesh(trunk,woodMaterial,batch.length);
@@ -338,19 +590,125 @@ function grove(group){
     batch.forEach(([x,y,z,h,r],i)=>{
       o.position.set(x,y-.3,z);o.scale.setScalar(h);o.updateMatrix();stems.setMatrixAt(i,o.matrix);
       o.rotation.y=x*1.37;
-      o.position.set(x,y+h*.65,z);o.scale.set(1.55*r,.44*h,1.55*r);o.updateMatrix();m.setMatrixAt(i,o.matrix);
-      m.setColorAt(i,tint.setHSL(.17+.13*Math.sin(x),.25,.83+.08*Math.sin(z),'srgb'));
+      o.position.set(x,y+h*.65,z);o.scale.set(1.24*r,.4*h,1.24*r);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+      m.setColorAt(i,leafTint(x,z));
     });
     m.castShadow=m.receiveShadow=true;group.add(m,stems);
   }
-  const {wood:twigs,leaves:crown}=speciesTemplates().oakLite;
-  for(const [geo,mat] of [[twigs,barkMaterial()],[crown,botanicalMaterial('oak')]]){
-    const m=new T.InstancedMesh(geo,mat,close.length);m.name='Rose Run and Main Street planting';
-    close.forEach(([x,y,z,h,r=.4*h],i)=>{
-      o.position.set(x,y-.16,z);o.scale.set(r/.4,h,r/.4);o.rotation.y=x*.828;o.updateMatrix();m.setMatrixAt(i,o.matrix);
-    });
-    m.castShadow=m.receiveShadow=true;group.add(m);
+  const templates=speciesTemplates(),bark=barkMaterial();
+  // The highest-detail stands are near entrances and under the bridge
+  // camera. Beyond those, keep a branching trunk and a smaller crown mesh.
+  const bySpecies=new Map();
+  for(const list of [close,mid]){
+    for(const item of list){
+      const [x,,z,h,r]=item;
+      const species=list===mid?'limeLite':r/h<.21?'conifer':r/h<.36?'lime':'oak';
+      if(!bySpecies.has(species))bySpecies.set(species,[]);
+      bySpecies.get(species).push(item);
+    }
   }
+  for(const [species,trees] of bySpecies){
+    const {wood,leaves,crown}=templates[species];
+    const stems=new T.InstancedMesh(wood,bark,trees.length);
+    const foliage=new T.InstancedMesh(leaves,canopyMaterial,trees.length);
+    trees.forEach(([x,y,z,h,r],i)=>{
+      const spread=r/crown.radii.x;
+      o.position.set(x,y-.05,z);o.scale.set(spread,h,spread);o.rotation.y=x*.828;o.updateMatrix();
+      stems.setMatrixAt(i,o.matrix);foliage.setMatrixAt(i,o.matrix);foliage.setColorAt(i,leafTint(x,z));
+    });
+    for(const batch of [stems,foliage]){
+      batch.name='Rose Run and Main Street planting';
+      batch.castShadow=batch.receiveShadow=true;group.add(batch);
+    }
+  }
+  // Soft contact darkening follows the slope independently of shadow-map
+  // resolution. A short inner ring tucks the flare of each root into grade.
+  const p=[],col=[],tri=[];
+  for(const [x,,z,,r] of shade){
+    const start=p.length/3;
+    p.push(x,heightAt(x,z)+.024,z);col.push(.025,.04,.015,.49);
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4,dx=Math.cos(a)*r,dz=Math.sin(a)*r;
+      for(const s of [.27,1.12]){
+        const xx=x+s*dx,zz=z+s*dz;
+        p.push(xx,heightAt(xx,zz)+.024,zz);col.push(.025,.04,.015,s<1?.24:0);
+      }
+      const b=start+1+j*2,c=start+1+(j+1)%8*2;
+      tri.push(start,c,b,b,c,b+1,b+1,c,c+1);
+    }
+  }
+  const contact=new T.BufferGeometry();
+  contact.setAttribute('position',new T.Float32BufferAttribute(p,3));
+  contact.setAttribute('color',new T.Float32BufferAttribute(col,4));contact.setIndex(tri);
+  mesh(group,'Village tree contact shade',contact,new T.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
+  }),false);
+  roseRunBanks();
+  // Planted banks along the walking approach. Low bent ribbons taper to
+  // individual blades, with a taller shrub stratum in the sheltered pockets.
+  function roseRunBanks(){
+    const upright=new T.Vector3();
+    let state=90213;
+    const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+    const blades=[],bent=[],tones=[],faces=[];
+    for(let j=0;j<13;j++){
+      const a=j*2.4,dx=Math.cos(a),dz=Math.sin(a),s=random(),height=.55+random()*.5;
+      const start=blades.length/3;
+      for(const [y,w,r,t] of [[-.12,.043,.13,.25],[.58,.036,.25,.82],[1,0,.42,1.18]]){
+        upright.set(dx*(1-y),.65+y,dz*(1-y)).normalize();
+        for(const k of w?[-1,1]:[0]){
+          blades.push(dx*r*s-dz*k*w,y*height,dz*r*s+dx*k*w);
+          bent.push(upright.x,upright.y,upright.z);tones.push(t,t,t);
+        }
+      }
+      for(const i of [0,1,2,1,3,2,2,3,4])faces.push(start+i);
+    }
+    const grass=new T.BufferGeometry();
+    grass.setAttribute('position',new T.Float32BufferAttribute(blades,3));
+    grass.setAttribute('normal',new T.Float32BufferAttribute(bent,3));
+    grass.setAttribute('color',new T.Float32BufferAttribute(tones,3));grass.setIndex(faces);
+    const edges=[];
+    for(const [kind,line] of survey.lines){
+      if(kind!=='trail')continue;
+      for(let i=2;i<line.length;i+=2){
+        const x=line[i-2]/10,z=line[i-1]/10,dx=line[i]/10-x,dz=line[i+1]/10-z;
+        if(Math.abs(x+216)>92||Math.abs(z-55)>92)continue;
+        edges.push([x,z,dx,dz,dx*dx+dz*dz||1]);
+      }
+    }
+    const bushes=[],tufts=[];
+    for(let i=0;i<155;i++){
+      const z=31+random()*47,x=-222+(z-46)*.46+(i%2?-1:1)*(5.4+random()*11);
+      const shrub=i%4===0;
+      for(let j=0;j<(shrub?5:14);j++){
+        const a=random()*6.28,d=random()*2.6;
+        const u=x+Math.cos(a)*d,v=z+Math.sin(a)*d;
+        if(Math.abs((u+222)*.908-(v-46)*.418)<4.1||blocked(u,v))continue;
+        if(edges.some(([ex,ez,dx,dz,len])=>{
+          const t=clamp(((u-ex)*dx+(v-ez)*dz)/len,0,1);
+          return (u-ex-t*dx)**2+(v-ez-t*dz)**2<4.4;
+        }))continue;
+        (shrub?bushes:tufts).push([u,v,a,random()]);
+      }
+    }
+    for(const items of [bushes,tufts]){
+      const woody=items===bushes;
+      const mat=botanicalMaterial(woody?'shrub':'sedge',wind);
+      if(!woody)mat.map=null;
+      const m=new T.InstancedMesh(woody?templates.shrub.leaves:grass,mat,items.length);
+      items.forEach(([x,z,a,r],i)=>{
+        const h=woody?.66+r*.82:.24+r*.48;
+        o.position.set(x,heightAt(x,z)-.04,z);
+        o.rotation.y=a;o.scale.setScalar(h);o.updateMatrix();m.setMatrixAt(i,o.matrix);
+        if(woody)m.setColorAt(i,leafTint(x,z));
+        else m.setColorAt(i,tint.setHSL(.19+r*.069,.29,.34+.11*Math.sin(x*3+z),'srgb'));
+      });
+      m.name=woody?'Rose Run · shrub layer':'Rose Run · tufted sedges';
+      m.castShadow=woody;m.receiveShadow=true;group.add(m);
+    }
+  }
+  for(const [x,,z] of [...close,...mid,...stations])cover(x,z,1.45);
+  return (x,z)=>blocked(x,z)||touchesBuilding(x,z);
 }
 
 function landmarks(group){
@@ -421,7 +779,34 @@ function landmarks(group){
 
 export function createNewAlbany(invalidate=()=>{}){
   const group=new T.Group();group.name='New Albany, Ohio · Village Center';
-  landscape(group,invalidate);buildings(group);grove(group);landmarks(group);
-  return {group,heightAt,lots:homes.map(([x,z,rotation])=>({x,z,rotation})),
+  landscape(group,invalidate);buildings(group);landmarks(group);
+  const occupied=grove(group);
+  addStreets(group,heightAt,survey);
+  const channel=waterfront(group,heightAt);
+  const {parking,fixtures}=publicRealm(group,heightAt,blocks,occupied,plantingAxes);
+  const parked=addParkedCars(group,parking);
+  // Preserve the skyline at all ranges. Retire features smaller than
+  // a pixel on approach to the overhead views.
+  const smallParts=['Village · limestone reveals, storefronts and shades',
+    'Village · sash glass','Village · occupied rooms','Rose Run · tufted sedges',
+    'Rose Run · shrub layer'].map(name=>group.getObjectByName(name)).filter(Boolean);
+  const trim=parked.children.filter(m=>m.name==='Rolling tyres'||m.name==='Trim and accessories');
+  const move=addLife(group,heightAt,roadRoutes,walkRoutes);
+  const local=new T.Vector3();
+  let lastTime=-1,lastPhase;
+  const previous=new T.Vector3(Infinity,0,0);
+  function update(t,position,phase){
+    // A stationary reduced-motion view keeps its GPU buffers unchanged.
+    if(t===lastTime&&phase===lastPhase&&position.equals(previous))return;
+    lastTime=t;lastPhase=phase;previous.copy(position);
+    local.copy(position).sub(group.position);
+    for(const layer of smallParts)layer.visible=local.y<185;
+    for(const layer of trim)layer.visible=local.y<115||Math.hypot(local.x+328,local.z-165)<230;
+    move(t,local);
+    channel.value=t;
+    fixtures.material.emissiveIntensity=phase==='dusk'?2.7:phase==='dawn'?.84:.03;
+    if(group.userData.villageWind)group.userData.villageWind.value=t;
+  }
+  return {group,update,heightAt,lots:homes.map(([x,z,rotation])=>({x,z,rotation})),
     buildings:survey.buildings.length,canopy:survey.trees.length/4,datum:survey.datum};
 }

@@ -575,6 +575,11 @@ async function boot(){
   const {extent}=fitSunShadow(shadowAnchor,orbitDistance,sun.userData.direction);
   if(mobile)renderer.shadowMap.needsUpdate=needsShadows(now,sun.target.position,extent,solarMode,
    !sun.shadow.map||!!pendingReadyEvent||(changed&&!steering&&!tracking));
+  // Keep the two-kilometre survey edge behind atmospheric perspective.
+  // Reapply the campus preset as soon as the district is left.
+  const villageView=field.active==='new-albany',air=atmospherePreset(solarMode);
+  scene.fog.near=villageView?153:air.fogNear;
+  scene.fog.far=villageView?2640:air.fogFar;
   renderer.info.autoReset=false;renderer.info.reset();
   if(composer)composer.render();else renderer.render(scene,camera);
   if(pendingReadyEvent){performanceReport.event(pendingReadyEvent,{effects:!!composer,width:renderer.domElement.width,height:renderer.domElement.height});if(pendingReadyEvent==='exterior-context-restored')message('Graphics restored');pendingReadyEvent=null;reveal();}

@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Vector3} from 'three';
+import {createNewAlbany} from '../viewer/campus/new-albany.js';
+
+test('Local time, district translation, distance and lighting share one village update',()=>{
+ const {group,update}=createNewAlbany();
+ group.position.x=16000;
+ const at=(x,y,z)=>new Vector3(x+16000,y,z);
+ const find=name=>group.getObjectByName(name);
+ const parked=find('Village Center · parked cars');
+ const wheels=parked.getObjectByName('Rolling tyres');
+ const foliage=find('Rose Run · tufted sedges');
+ const lights=find('Market Square · lanterns').material;
+ const walker=find('People · articulated limbs');
+ const channel=find('Rose Run · flowing channel');
+ const shader={uniforms:{},vertexShader:'#include <uv_vertex>',fragmentShader:'#include <normal_fragment_maps>'};
+ channel.material.onBeforeCompile(shader);
+ assert.ok(parked.userData.cars>100);
+ assert.ok(channel.geometry.index.count>3000);
+ const camera=at(-216,-2,60);
+ update(5,camera,'day');
+ const day=lights.emissiveIntensity;
+ assert.ok(foliage.visible&&walker.count>0&&wheels.visible);
+ assert.equal(shader.uniforms.streamTime.value,5);
+ const version=walker.instanceMatrix.version;
+ update(5,camera,'day');
+ assert.equal(walker.instanceMatrix.version,version);
+ update(11,at(82,237,552),'dusk');
+ assert.ok(!wheels.visible&&!foliage.visible&&walker.count===0);
+ assert.equal(group.userData.villageWind.value,11);
+ assert.equal(shader.uniforms.streamTime.value,11);
+ assert.ok(lights.emissiveIntensity>day);
+ update(0,camera,'day');
+ assert.ok(wheels.visible&&foliage.visible&&walker.count>0);
+});

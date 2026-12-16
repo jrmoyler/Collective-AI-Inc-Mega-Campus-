@@ -33,10 +33,20 @@ try{
  }
  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/?debug&view=new-albany');
  await page.locator('#loading').waitFor({state:'hidden'});
- await page.waitForFunction(()=>document.getElementById('field-note').textContent.includes('Four proposed'));
+ await page.waitForFunction(()=>document.getElementById('field-note').textContent.includes('Simulated street activity'));
  await page.waitForFunction(()=>window.__campus.scene.getObjectByName('USGS ground surface · USDA NAIP land cover')?.material.map);
  await page.waitForFunction(()=>window.__campus.scene.getObjectByName('Extrapolated terrain rim')?.material.map);
- await inspect('neighborhood');
+ await inspect('town-street');
+ const traffic=()=>page.evaluate(()=>{
+  const root=window.__campus.scene.getObjectByName('Village Center · moving traffic, walkers and bicycles');
+  const m=root.getObjectByName('Contact shadows');
+  return [m.count,...m.instanceMatrix.array.slice(12,15)];
+ });
+ const before=await traffic();
+ assert.ok(before[0]>100);
+ await click('field-step');await inspect('street-later');
+ assert.notDeepEqual(await traffic(),before);
+ await choose('town-stop','homes');await inspect('neighborhood');
  const villageVisible=()=>page.evaluate(()=>{
   const scene=window.__campus.scene;
   const village=scene.getObjectByName('CF-17-village');
@@ -45,7 +55,7 @@ try{
  });
  assert.deepEqual(await villageVisible(),[5,false,true]);
  assert.ok((await snapshot()).energy.homes.feederKW<0);
- for(const id of ['0','city','market','rose','library','arts','2','3']){
+ for(const id of ['0','west','square','city','market','rose','library','arts','2','3']){
   await choose('town-stop',id);await inspect('town-'+id);
  }
  await click('power-ev'); await click('power-clouds');await click('power-next');
@@ -78,7 +88,8 @@ try{
  await choose('aircraft','drone');await click('field-handoff');await inspect('sky-dock');
  await click('android');await inspect('walker');
  await page.setViewportSize({width:390,height:844});
- await click('new-albany');await choose('town-stop','1');await inspect('phone-home');
+ await click('new-albany');await choose('town-stop','street');await inspect('phone-street');
+ await choose('town-stop','1');await inspect('phone-home');
  assert.deepEqual(await villageVisible(),[5,false,true]);
  await click('grid');await choose('grid-stop','solar');await inspect('phone-solar');
  await click('field-close');assert.ok(await page.locator('#toolbar').isVisible());

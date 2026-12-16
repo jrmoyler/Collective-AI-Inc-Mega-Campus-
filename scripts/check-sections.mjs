@@ -32,6 +32,14 @@ try{
  await inspect('vault');
  await el('#section-depth').focus();await page.keyboard.press('End');
  assert.equal(await el('#section-tools output').textContent(),'100%');
+ await el('#section-compare').click();await inspect('vault-compare');
+ assert.match(await el('#section-status').textContent(),/Cut -6.8 m/);
+ await el('#plan-floor').selectOption('1');await inspect('vault-compare-b2');
+ assert.match(await el('#section-status').textContent(),/Cut -14.6 m/);
+ await el('#section-depth').focus();await page.keyboard.press('Home');
+ assert.equal(await el('#section-tools output').textContent(),'0%');
+ await el('#section-compare').click();await inspect('vault-restored');
+ await el('#plan-floor').selectOption('0');
  await el('[data-section=floor]').click();await inspect('basement');
  await el('#plan-floor').selectOption('1');
  await el('#plan-rooms button').nth(2).click();
@@ -44,10 +52,22 @@ try{
   if(await el('#directory').isHidden())await el('#directory-toggle').click();
   await el('#search').fill(id);await el('#facility-list button').first().click();
   await el('#view-plan').click();await el('[data-section=building]').click();await inspect(id);
-  if(id==='CF-08'){await el('#plan-close').click();continue;}
+  if(id==='CF-08'){
+   await el('#section-compare').click();await inspect('titan-compare');
+   assert.match(await el('#section-status').textContent(),/Excess/);
+   await el('#section-size').click();await inspect('titan-sized');
+   assert.match(await el('#section-status').textContent(),/Proposed span/);
+   await el('#section-size').click();
+   await el('#section-host[aria-busy=false] canvas').waitFor();
+   assert.match(await el('#section-status').textContent(),/Excess/);
+   await el('#plan-close').click();continue;
+  }
   await el('[data-section=floor]').click();await inspect('prism');
   await page.setViewportSize({width:402,height:874});
   await el('#plan-floor').selectOption('11');await inspect('phone');
+  await el('[data-section=building]').tap();await el('#section-compare').tap();await inspect('phone-compare');
+  assert.match(await el('#section-status').textContent(),/Cut 88.6 m/);
+  await el('[data-section=floor]').tap();await el('#section-host[aria-busy=false] canvas').waitFor();
   await el('#plan-rooms button').nth(1).tap();await el('#section-zoom').tap();await inspect('gallery');
   await el('#plan-enter-room').tap();await el('#room-status').filter({hasText:'Observation gallery'}).waitFor();
   assert.equal(await el('#section-host canvas').count(),0);

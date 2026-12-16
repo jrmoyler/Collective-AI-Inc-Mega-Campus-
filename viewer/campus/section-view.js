@@ -3,6 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createFacility} from './buildings.js';
 import {createInteriorGeometry} from './interior-architecture.js';
+import {registerFloor,planOverlay,sizeEnvelope} from './section-register.js';
 import {vaultSection} from './vault-section.js';
 import {applyDepthConvention} from './geometry.js';
 
@@ -11,8 +12,8 @@ export function roomAt(layout,x,z){
 }
 
 export function sectionModel(f,level,mode){
- const building=mode==='building';
- const {root,layout}=building?{root:createFacility(f)}:createInteriorGeometry(f,level);
+ const sized=mode==='sized',comparing=sized||mode==='compare',building=mode==='building'||comparing;
+ let {root,layout}=building?{root:createFacility(f)}:createInteriorGeometry(f,level);
  root.position.set(0,0,0);
  const vault=building&&f.id===3;
  if(vault){
@@ -22,7 +23,11 @@ export function sectionModel(f,level,mode){
   pit.position.z=30;
   root.add(pit);
  }
+ let registration=null;
+ if(sized)({root,registration}=sizeEnvelope(f,level,root));
+ else if(comparing)registration=registerFloor(f,level,root);
  const bounds=new T.Box3().setFromObject(root);
+ const overlay=registration?planOverlay(registration):null;
  const plane=new T.Plane(new T.Vector3(0,-1,0),1.4);
  const originals=new Map(),maps=new Map(),copies=new Set();
  // The campus and interiors share their material libraries. Give the section
@@ -50,7 +55,15 @@ export function sectionModel(f,level,mode){
   o.material=variants.get(cut);
  });
  applyDepthConvention(root,false);
+ if(overlay){
+  root.add(overlay.root);
+  plane.constant=registration.height;
+  // Fit to the horizontal cut, including any schedule outside the shell.
+  bounds.max.y=registration.height;
+  bounds.expandByObject(overlay.root);
+ }
  function slice(value){
+  if(overlay){overlay.opacity(value);return plane.constant;}
   const fraction=T.MathUtils.clamp(value/100,0,1);
   if(building){
    plane.normal.set(0,0,-1);
@@ -59,10 +72,11 @@ export function sectionModel(f,level,mode){
   return plane.constant;
  }
  function dispose(){
+  overlay?.dispose();
   root.traverse(o=>o.geometry?.dispose());
   copies.forEach(m=>m.dispose());maps.forEach(t=>t.dispose());root.clear();
  }
- return {root,layout,bounds,slice,dispose,vault};
+ return {root,layout,bounds,slice,dispose,vault,overlay,registration};
 }
 
 // A single on-demand canvas survives floor switches, then releases its context
@@ -110,7 +124,7 @@ export function createSectionView(host,onPick,onFailure){
   const size=bounds.getSize(new T.Vector3());
   if(r&&closeUp){target.set(r.x,.9,r.z);size.set(r.w,r.height,r.d);}
   const aspect=host.clientWidth/host.clientHeight;
-  const view=layout?new T.Vector3(.36,1.65,1):model.vault?new T.Vector3(.09,.58,1):new T.Vector3(.62,.5,1);
+  const view=model.overlay?new T.Vector3(0,1,.002):layout?new T.Vector3(.36,1.65,1):model.vault?new T.Vector3(.09,.58,1):new T.Vector3(.62,.5,1);
   const right=new T.Vector3().crossVectors(camera.up,view).normalize();
   const up=new T.Vector3().crossVectors(view,right).normalize();
   const span=axis=>Math.abs(axis.x)*size.x+Math.abs(axis.y)*size.y+Math.abs(axis.z)*size.z;
@@ -127,13 +141,16 @@ export function createSectionView(host,onPick,onFailure){
  }
  function choose(i){
   active=i;
+  model?.overlay?.choose(i);
   const r=model?.layout?.rooms[i];
   outline.visible=!!r;
   if(r){outline.scale.set(r.w-.24,.012,r.d-.24);outline.position.set(r.x,.073,r.z);}
   if(closeUp)fit();render();
  }
  function slice(value){
-  const h=model.slice(value);renderer.shadowMap.needsUpdate=true;render();return h;
+  const h=model.slice(value);
+  if(!model.overlay)renderer.shadowMap.needsUpdate=true;
+  render();return h;
  }
  function show(f,level,mode,i,value){
   if(model){scene.remove(model.root);model.dispose();model=null;}
@@ -143,14 +160,18 @@ export function createSectionView(host,onPick,onFailure){
   sun.position.copy(sun.target.position).add(new T.Vector3(-98,235,124));
   Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:600});
   sun.shadow.camera.updateProjectionMatrix();
+  renderer.shadowMap.needsUpdate=true;
   closeUp=false;choose(i);resize();return slice(value);
  }
  function pick(event){
-  if(!model?.layout||!start||start.id!==event.pointerId||Math.hypot(event.clientX-start.x,event.clientY-start.y)>5)return;
+  const layout=model?.layout??model?.registration?.layout;
+  if(!layout||!start||start.id!==event.pointerId||Math.hypot(event.clientX-start.x,event.clientY-start.y)>5)return;
   const rect=canvas.getBoundingClientRect();
   ray.setFromCamera({x:(event.clientX-rect.left)*2/rect.width-1,y:1-(event.clientY-rect.top)*2/rect.height},camera);
+  ground.constant=-(model.overlay?.root.position.y??.065);
   const p=ray.ray.intersectPlane(ground,new T.Vector3());
-  if(p){const i=roomAt(model.layout,p.x,p.z);if(i>=0)onPick(i);}
+  if(p&&model.overlay)model.overlay.root.worldToLocal(p);
+  if(p){const i=roomAt(layout,p.x,p.z);if(i>=0)onPick(i);}
  }
  host.replaceChildren(canvas);
  controls.addEventListener('change',render);
@@ -158,7 +179,7 @@ export function createSectionView(host,onPick,onFailure){
  canvas.addEventListener('pointerup',pick);
  canvas.addEventListener('webglcontextlost',onFailure);
  const observer=new ResizeObserver(resize);observer.observe(host);
- return {show,choose,slice,frame(room){closeUp=room;fit();},
+ return {show,choose,slice,exceeds:()=>model?.registration?.overflow.some(x=>x>.05),readout:()=>model?.registration?.readout,frame(room){closeUp=room;fit();},
   dispose(){
    closed=true;cancelAnimationFrame(pending);observer.disconnect();controls.dispose();
    canvas.removeEventListener('webglcontextlost',onFailure);

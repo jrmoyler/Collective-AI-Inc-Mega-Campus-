@@ -26,7 +26,7 @@ Run `npm run test:operations` after building to exercise the touch controls, han
 
 ## Solar homes and the proposed district connection
 
-- **New Albany** (`/?view=new-albany`) opens the four-home study. Select an individual home, Market Square, Rose Run, the library or the arts district. Orbit to inspect the facades and select **Recenter** to restore the shot. The [survey notes](docs/new-albany.md) describe the limits of the 2.65 km² sector. The [Terra Axis design review](docs/terra-axis.md) includes all four Blender renders.
+- **New Albany** (`/?view=new-albany`) opens at street level. Follow traffic at the roundabout, visit Market Square, Rose Run, the library or the arts district, or open the four-home study with `/?view=new-albany&place=homes`. Orbit to inspect the facades and select **Recenter** to restore the shot. The [survey notes](docs/new-albany.md) describe the limits of the 2.65 km² sector. The [Terra Axis design review](docs/terra-axis.md) includes all four Blender renders.
 - **Energy** (`/?view=grid`) includes 17 equipment and facility views. Switch to clouds, add EV demand or interrupt the grid. Open **Energy balance** to compare demand cases and advance with **+15 min**. The [engineering source register and simulation assumptions](docs/energy-infrastructure.md) explain the model. The [illustrated walkthrough](evidence/district/README.md) shows the expected readings for export, import and an outage.
 - **Fleet** (`/?view=fleet`) follows the moving shuttle, freight truck or rover. **Drone** switches between cargo and survey flights. Review [road vehicles](evidence/road-fleet), [aircraft](docs/drone-models.md) and [Animus Prime](evidence/animus-prime) for source dimensions, poses and remaining visual uncertainty.
 

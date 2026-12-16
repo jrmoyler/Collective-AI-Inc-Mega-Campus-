@@ -4,13 +4,16 @@ import {installFeeder} from './feeder.js';
 
 const $=id=>document.getElementById(id);
 const towns=[
+ ['street','Street level',[-305,6.3,329],[-234,1,238]],
  ['homes','Solar neighborhood',[-143,36,520],[-122,2.5,433]],
  ['0','01 · Court'],['1','02 · Gallery'],['2','03 · Terrace'],['3','04 · Canopy'],
- ['city','Town center',[160,335,670],[-205,4,116]],
- ['market','Market Square',[-160,148,370],[-333,2,211]],
+ ['west','Village shops',[-346,10,323],[-425,0,251]],
+ ['square','Roundabout',[-276,43,379],[-327,0,329]],
+ ['city','Town center',[82,237,552],[-245,4,116]],
+ ['market','Market Square',[-229,56,358],[-322,-1,282]],
  ['rose','Rose Run',[-205,.5,81],[-216,-2.5,60]],
- ['arts','Arts district',[11,104,113],[-114,3,-45]],
- ['library','Library',[-450,31,211],[-430,0,128]],
+ ['arts','Arts district',[-116,36,36],[-167,3,-48]],
+ ['library','Library',[-459,6,158],[-435,0,129]],
 ];
 const n=x=>Math.abs(x).toFixed(2);
 const mw=x=>n(x)+' MW',kw=x=>n(x)+' kW',pct=x=>Math.round(x*100)+'%';
@@ -39,6 +42,8 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
  const places=$('grid-places'),ledger=$('power-ledger'),meter=$('flow-meter');
  $('grid-stop').replaceChildren(...ENERGY_STOPS.map(s=>new Option(s.title,s.id)));
  $('town-stop').replaceChildren(...towns.map(([id,name])=>new Option(name,id)));
+ const place=new URLSearchParams(window.location.search).get('place');
+ if(towns.some(([id])=>id===place))$('town-stop').value=place;
  function calculate(){
   lastPhase=getPhase();
   state=districtPower({...options,phase:lastPhase},storage);
@@ -86,7 +91,7 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
   const street=active==='new-albany'&&location()[0]==='homes';
   const single=active==='new-albany'&&homeSelected();
   // Keep the crossing camera under the canopy on narrow screens.
-  const crossing=active==='new-albany'&&location()[0]==='rose';
+  const crossing=active==='new-albany'&&['rose','street','square','west','library'].includes(location()[0]);
   const scale=crossing?1:street?Math.max(.92,1.62/aspect):single?Math.max(1,1.13/aspect):Math.max(1,.94/aspect);
   controls.target.fromArray(target);camera.position.fromArray(position);
   camera.position.sub(controls.target).multiplyScalar(scale).add(controls.target);
@@ -189,7 +194,7 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
    if(!city)return 'Loading the town center, terrain and four proposed solar homes…';
    if(d)return 'Proposed '+n(d.solarKWp)+' kWp home · 13.5 kWh battery · '+
     (d.curtailedKW>0?kw(d.curtailedKW)+' curtailed.':Math.abs(d.batteryKW)<.001?'Battery idle.':kw(d.batteryKW)+(d.batteryKW<0?' charging.':' discharging.'));
-   return location()[0]==='homes'?'Four proposed homes. Teal shows export to campus, gold shows supply to homes. The feeder is simulated.':'Franklin County survey data with modeled buildings. The readings cover only the four proposed homes.';
+   return location()[0]==='homes'?'Four proposed homes. Teal shows export to campus, gold shows supply to homes. The feeder is simulated.':'Simulated street activity on Franklin County terrain. Power readings cover the four proposed homes.';
   }
   const id=stop().id;
   metric(0,'Utility',mw(s.grid));metric(1,'Solar',mw(s.solar));
@@ -227,7 +232,10 @@ export function districtView({scene,camera,controls,infrastructure,getPhase,inva
     }
    }
    equipment.update(t,state);
-   if(city?.group.visible)feeder(t,state,location()[0]==='homes'||homeSelected());
+   if(city?.group.visible){
+    city.update(t,camera.position,lastPhase);
+    feeder(t,state,location()[0]==='homes'||homeSelected());
+   }
   }
  };
 }
